@@ -978,6 +978,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     if (initialShopId) {
       setSelectedShopId(initialShopId);
       setSelectedCategory('All');
+      setShowCategoryProductsPage(false);
       setCurrentTab('home');
     }
   }, [initialShopId]);
@@ -1006,6 +1007,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [lang, setLang] = useState<'en' | 'ta'>('en');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [showCategoryProductsPage, setShowCategoryProductsPage] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [isOtpSent, setIsOtpSent] = useState(false);
@@ -1275,6 +1277,28 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     { id: 'All', name: 'All', icon: '🛒', en: 'All', ta: 'அனைத்தும்' },
     ...displayCategories
   ];
+
+  const visibleCategories = (currentTab === 'products' && !showCategoryProductsPage && searchQuery.trim())
+    ? displayCategories.filter(cat =>
+        (cat.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        getCategoryName(cat.name).toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : displayCategories;
+
+  const openCategoriesList = () => {
+    setShowCategoryProductsPage(false);
+    setSearchQuery('');
+    setCurrentTab('products');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCategoryProducts = (catName: string) => {
+    setSelectedCategory(catName);
+    setSearchQuery('');
+    setShowCategoryProductsPage(true);
+    setCurrentTab('products');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const activeShopContext = selectedShopId 
     ? publicShops.find(s => s.id === selectedShopId) 
@@ -1952,7 +1976,15 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
               <input 
                 type="text" 
-                placeholder={selectedShopId ? "Search in this shop..." : "Search for Products, Brands and More"}
+                placeholder={
+                  currentTab === 'products' && !showCategoryProductsPage
+                    ? "Search categories..."
+                    : currentTab === 'products' && showCategoryProductsPage
+                      ? `Search in ${selectedCategory === 'All' ? 'All Products' : getCategoryName(selectedCategory)}...`
+                      : selectedShopId
+                        ? "Search in this shop..."
+                        : "Search for Products, Brands and More"
+                }
                 className="w-full bg-white text-primary border-0 rounded-sm py-2.5 pl-10 pr-4 focus:outline-none shadow-inner text-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -2011,7 +2043,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       <main className="px-4 py-4 space-y-6 overflow-hidden pb-24">
         <AnimatePresence mode="wait">
           <motion.div
-            key={currentTab}
+            key={`${currentTab}-${showCategoryProductsPage ? selectedCategory : 'list'}`}
             initial={{ opacity: 0, x: 15 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -15 }}
@@ -2095,7 +2127,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                       </p>
                     </div>
                     <button
-                      onClick={() => setCurrentTab('products')}
+                      onClick={openCategoriesList}
                       className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
                     >
                       {lang === 'ta' ? 'பிரிவுகள்' : 'All Categories'}
@@ -2221,15 +2253,15 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     <div className="bg-white rounded-2xl shadow-sm p-4">
                       <div className="flex justify-between items-center mb-4">
                         <h3 className="text-base font-bold text-primary">Categories in {shop?.name}</h3>
-                        <button onClick={() => setCurrentTab('products')} className="text-xs font-bold text-gold-600 hover:text-gold-700">View All</button>
+                        <button onClick={openCategoriesList} className="text-xs font-bold text-gold-600 hover:text-gold-700">View All</button>
                       </div>
                       <div className="flex overflow-x-auto no-scrollbar gap-4 pb-2">
-                        <div onClick={() => { setSelectedCategory('All'); setCurrentTab('products'); }} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[70px]">
+                        <div onClick={() => openCategoryProducts('All')} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[70px]">
                            <div className="w-14 h-14 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-500 shadow-sm hover:scale-105 transition-transform"><LayoutGrid className="w-6 h-6"/></div>
                            <span className="text-xs font-bold text-primary text-center leading-tight">All Products</span>
                         </div>
                         {displayCategories.map((cat, idx) => (
-                          <div key={cat.id || idx} onClick={() => { setSelectedCategory(cat.name); setCurrentTab('products'); }} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[72px]">
+                          <div key={cat.id || idx} onClick={() => openCategoryProducts(cat.name)} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[72px]">
                             <div className="w-14 h-14 bg-gold-500/10 rounded-2xl overflow-hidden flex items-center justify-center text-gold-500 border border-gold-500/20 hover:scale-105 transition-transform text-2xl">
                                {cat.image ? (
                                  <img src={getPremiumImageUrl(cat.image)} alt={getCategoryName(cat.name)} className="w-full h-full object-cover" />
@@ -2291,7 +2323,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                           <p className="text-xs text-neutral-500 mt-0.5">{homeFilteredProducts.length} items</p>
                         </div>
                         <button
-                          onClick={() => setCurrentTab('products')}
+                          onClick={openCategoriesList}
                           className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
                         >
                           Categories
@@ -2346,9 +2378,9 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           </div>
         )}
 
-        {currentTab === 'products' && (
-          <div className="space-y-6">
-            {/* Categories Grid - Separate Neat Box for Every Category */}
+        {currentTab === 'products' && !showCategoryProductsPage && (
+          <div className="space-y-4">
+            {/* Categories Page - ONLY Categories in Separate Neat Boxes */}
             <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
@@ -2357,126 +2389,119 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     {lang === 'ta' ? 'அனைத்து பிரிவுகள்' : 'All Categories'}
                   </h2>
                   <p className="text-xs text-neutral-500 mt-0.5">
-                    {displayCategories.length} {displayCategories.length === 1 ? 'Category' : 'Categories'} available — tap a box to view products
+                    {visibleCategories.length} {visibleCategories.length === 1 ? 'Category' : 'Categories'} available — tap a category to view products
                   </p>
                 </div>
-                {selectedCategory !== 'All' && (
-                  <button
-                    onClick={() => setSelectedCategory('All')}
-                    className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
-                  >
-                    Show All
-                  </button>
-                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-                {/* All Products Box */}
+              {visibleCategories.length === 0 ? (
+                <div className="text-center py-12 text-neutral-400">
+                  <LayoutGrid className="w-12 h-12 mx-auto mb-2 opacity-40" />
+                  <p className="text-sm font-medium">No categories found</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                  {visibleCategories.map((cat) => {
+                    const catCount = scopedProducts.filter(p => productMatchesCategory(p, cat)).length;
+                    return (
+                      <button
+                        type="button"
+                        key={cat.id || cat.name}
+                        onClick={() => openCategoryProducts(cat.name)}
+                        className="group rounded-2xl p-4 border border-neutral-200/80 bg-white hover:border-gold-500 hover:shadow-md hover:-translate-y-0.5 text-center flex flex-col items-center justify-between transition-all duration-200 cursor-pointer"
+                      >
+                        <div className={`w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center mb-3 overflow-hidden transition-transform group-hover:scale-105 ${
+                          cat.image
+                            ? 'bg-neutral-50 border border-neutral-200/80'
+                            : 'bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200/60'
+                        }`}>
+                          {cat.image ? (
+                            <img
+                              src={getPremiumImageUrl(cat.image)}
+                              alt={getCategoryName(cat.name)}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : cat.icon ? (
+                            <span className="text-3xl leading-none select-none">{cat.icon}</span>
+                          ) : (
+                            <Tag className="w-7 h-7 text-gold-600" />
+                          )}
+                        </div>
+                        <span className="font-bold text-xs sm:text-sm text-primary leading-snug line-clamp-2 min-h-[2.25rem] flex items-center justify-center group-hover:text-gold-600 transition-colors">
+                          {getCategoryName(cat.name)}
+                        </span>
+                        <span className="mt-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-600 group-hover:bg-gold-500 group-hover:text-black transition-colors">
+                          {catCount} {catCount === 1 ? 'Item' : 'Items'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {currentTab === 'products' && showCategoryProductsPage && (
+          <div className="space-y-4">
+            {/* New Page Header for Selected Category */}
+            <div className="bg-white rounded-2xl shadow-sm p-4 border border-neutral-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory('All')}
-                  className={`group rounded-2xl p-3.5 border text-center flex flex-col items-center justify-between transition-all duration-200 cursor-pointer ${
-                    selectedCategory === 'All'
-                      ? 'border-gold-500 bg-gradient-to-b from-amber-50/90 to-white ring-2 ring-gold-500/20 shadow-md'
-                      : 'border-neutral-200/80 bg-white hover:border-gold-400 hover:shadow-md hover:-translate-y-0.5'
-                  }`}
+                  onClick={openCategoriesList}
+                  className="p-2 rounded-xl bg-neutral-100 hover:bg-gold-50 text-primary hover:text-gold-600 transition-colors shrink-0 flex items-center gap-1 text-xs font-bold"
                 >
-                  <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center mb-2.5 transition-transform group-hover:scale-105 ${
-                    selectedCategory === 'All'
-                      ? 'bg-gradient-to-br from-amber-400 to-amber-500 text-white shadow-sm'
-                      : 'bg-gradient-to-br from-amber-50 to-orange-50 text-gold-600 border border-amber-200/60'
-                  }`}>
-                    <LayoutGrid className="w-7 h-7" />
-                  </div>
-                  <span className="font-bold text-xs sm:text-sm text-primary leading-snug line-clamp-2 min-h-[2.25rem] flex items-center justify-center">
-                    {lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products'}
-                  </span>
-                  <span className={`mt-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                    selectedCategory === 'All'
-                      ? 'bg-gold-500 text-black'
-                      : 'bg-neutral-100 text-neutral-600'
-                  }`}>
-                    {scopedProducts.length} {scopedProducts.length === 1 ? 'Item' : 'Items'}
-                  </span>
+                  <ArrowLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">{lang === 'ta' ? 'பிரிவுகள்' : 'Categories'}</span>
                 </button>
-
-                {/* Individual Box for Every Dynamic Category */}
-                {displayCategories.map((cat) => {
-                  const isSelected = selectedCategory.trim().toLowerCase() === (cat.name || '').trim().toLowerCase();
-                  const catCount = scopedProducts.filter(p => productMatchesCategory(p, cat)).length;
-                  return (
-                    <button
-                      type="button"
-                      key={cat.id || cat.name}
-                      onClick={() => {
-                        setSelectedCategory(cat.name);
-                        document.getElementById('category-products-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className={`group rounded-2xl p-3.5 border text-center flex flex-col items-center justify-between transition-all duration-200 cursor-pointer ${
-                        isSelected
-                          ? 'border-gold-500 bg-gradient-to-b from-amber-50/90 to-white ring-2 ring-gold-500/20 shadow-md'
-                          : 'border-neutral-200/80 bg-white hover:border-gold-400 hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                    >
-                      <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center mb-2.5 overflow-hidden transition-transform group-hover:scale-105 ${
-                        cat.image
-                          ? 'bg-neutral-50 border border-neutral-200/80'
-                          : isSelected
-                            ? 'bg-gradient-to-br from-amber-400 to-amber-500 text-white shadow-sm'
-                            : 'bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200/60'
-                      }`}>
-                        {cat.image ? (
-                          <img
-                            src={getPremiumImageUrl(cat.image)}
-                            alt={getCategoryName(cat.name)}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : cat.icon ? (
-                          <span className="text-3xl leading-none select-none">{cat.icon}</span>
-                        ) : (
-                          <Tag className={`w-6 h-6 ${isSelected ? 'text-white' : 'text-gold-600'}`} />
-                        )}
-                      </div>
-                      <span className="font-bold text-xs sm:text-sm text-primary leading-snug line-clamp-2 min-h-[2.25rem] flex items-center justify-center">
-                        {getCategoryName(cat.name)}
-                      </span>
-                      <span className={`mt-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                        isSelected
-                          ? 'bg-gold-500 text-black'
-                          : 'bg-neutral-100 text-neutral-600'
-                      }`}>
-                        {catCount} {catCount === 1 ? 'Item' : 'Items'}
-                      </span>
-                    </button>
-                  );
-                })}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {selectedCategoryObj && (selectedCategoryObj as any).image ? (
+                    <img
+                      src={getPremiumImageUrl((selectedCategoryObj as any).image)}
+                      alt={getCategoryName(selectedCategory)}
+                      className="w-10 h-10 rounded-xl object-cover border border-neutral-200 shrink-0"
+                    />
+                  ) : selectedCategoryObj && (selectedCategoryObj as any).icon ? (
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-xl shrink-0">
+                      {(selectedCategoryObj as any).icon}
+                    </div>
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-gold-600 shrink-0">
+                      <ShoppingBag className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-black text-primary truncate">
+                      {selectedCategory === 'All'
+                        ? (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products')
+                        : getCategoryName(selectedCategory)}
+                    </h2>
+                    <p className="text-xs text-neutral-500">
+                      {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'}
+                    </p>
+                  </div>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={openCategoriesList}
+                className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+              >
+                {lang === 'ta' ? 'எல்லா பிரிவுகள்' : 'All Categories'}
+              </button>
             </div>
 
-            {/* Products for Selected Category */}
-            <div id="category-products-section" className="space-y-3 scroll-mt-24">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-base sm:text-lg font-black text-primary flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-gold-500" />
-                  {selectedCategory === 'All'
-                    ? (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products')
-                    : getCategoryName(selectedCategory)}
-                  <span className="text-xs font-bold bg-white border border-neutral-200 text-neutral-600 px-2.5 py-0.5 rounded-full">
-                    {filteredProducts.length}
-                  </span>
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {filteredProducts.length === 0 ? (
-                  <div className="col-span-full text-center py-12 text-neutral-400 bg-white rounded-2xl border border-neutral-100">
-                    <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                    <p>{t.noProducts}</p>
-                  </div>
-                ) : (
-                  filteredProducts.map(renderProductCard)
-                )}
-              </div>
+            {/* Products Grid for Selected Category */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              {filteredProducts.length === 0 ? (
+                <div className="col-span-full text-center py-12 text-neutral-400 bg-white rounded-2xl border border-neutral-100">
+                  <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                  <p>{t.noProducts}</p>
+                </div>
+              ) : (
+                filteredProducts.map(renderProductCard)
+              )}
             </div>
           </div>
         )}
@@ -3293,7 +3318,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
            <Home className={`w-6 h-6 ${currentTab === 'home' ? 'fill-violet-100' : ''}`} />
            <span className="text-[10px] font-bold">Home</span>
          </button>
-         <button onClick={() => setCurrentTab('products')} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'products' ? 'text-gold-500' : 'text-neutral-400'}`}>
+         <button onClick={openCategoriesList} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'products' ? 'text-gold-500' : 'text-neutral-400'}`}>
            <LayoutGrid className={`w-6 h-6 ${currentTab === 'products' ? 'fill-violet-100' : ''}`} />
            <span className="text-[10px] font-bold">Categories</span>
          </button>
