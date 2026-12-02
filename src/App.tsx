@@ -1019,8 +1019,12 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [utrNumber, setUtrNumber] = useState('');
   const [mockOtp, setMockOtp] = useState<string | null>(null);
   const [orderSuccessModal, setOrderSuccessModal] = useState<string | null>(null);
-  const [homeVisibleCount, setHomeVisibleCount] = useState(20);
+  const [homeVisibleCount, setHomeVisibleCount] = useState(10);
   const [productsVisibleCount, setProductsVisibleCount] = useState(10);
+  const lastHomeLoadRef = useRef<number>(0);
+  useEffect(() => {
+    setHomeVisibleCount(10);
+  }, [searchQuery, selectedShopId]);
   useEffect(() => {
     setProductsVisibleCount(10);
   }, [selectedCategory]);
@@ -1180,27 +1184,30 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     const handleScroll = () => {
       setShowBackToTop(window.scrollY > 400);
 
-      // Auto load more when scrolling close to the bottom of the page
-      if (
-        window.innerHeight + document.documentElement.scrollTop >=
-        document.documentElement.offsetHeight - 250
-      ) {
+      // Auto load 10 more products when scrolling close to the bottom of the page
+      const scrollPos = window.innerHeight + (window.scrollY || document.documentElement.scrollTop);
+      const docHeight = document.documentElement.scrollHeight || document.documentElement.offsetHeight;
+      if (scrollPos >= docHeight - 350) {
         if (currentTab === 'home') {
-          setHomeVisibleCount(prev => {
-            const nextCount = prev + 20;
-            if (nextCount >= products.length && hasMore && !isLoadingMore) {
-              loadMoreProducts();
-            }
-            return nextCount;
-          });
+          const now = Date.now();
+          if (now - lastHomeLoadRef.current > 350) {
+            lastHomeLoadRef.current = now;
+            setHomeVisibleCount(prev => {
+              const nextCount = prev + 10;
+              if (nextCount >= products.length && hasMore && !isLoadingMore) {
+                loadMoreProducts?.();
+              }
+              return nextCount;
+            });
+          }
         } else if (currentTab === 'products') {
           if (hasMore && !isLoadingMore) {
-            loadMoreProducts();
+            loadMoreProducts?.();
           }
         }
       }
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, [currentTab, products.length, hasMore, isLoadingMore]);
 
@@ -1419,6 +1426,60 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             )}
           </div>
         </div>
+      </div>
+    );
+  };
+
+  const renderHomeProductsSection = (title: string, isShopHome = false) => {
+    const visibleHomeProducts = homeFilteredProducts.slice(0, homeVisibleCount);
+    const hasMoreToShow = homeFilteredProducts.length > homeVisibleCount;
+    return (
+      <div className={`bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 ${isShopHome ? 'mt-4' : ''}`}>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-base sm:text-xl font-black text-primary flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-gold-500" />
+              {title}
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Showing {visibleHomeProducts.length} of {homeFilteredProducts.length} {homeFilteredProducts.length === 1 ? 'Product' : 'Products'}
+            </p>
+          </div>
+          <button
+            onClick={openCategoriesList}
+            className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+          >
+            {lang === 'ta' ? 'பிரிவுகள்' : (isShopHome ? 'Categories' : 'All Categories')}
+          </button>
+        </div>
+
+        {homeFilteredProducts.length === 0 ? (
+          <div className="text-center py-12 text-neutral-400">
+            <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+            <p>{t.noProducts}</p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              {visibleHomeProducts.map(renderProductCard)}
+            </div>
+            {(hasMoreToShow || hasMore) && (
+              <div className="mt-6 flex flex-col items-center justify-center gap-2 py-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-neutral-500">
+                  <div className="w-4 h-4 border-2 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+                  <span>Scroll down for next 10 products...</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHomeVisibleCount(prev => prev + 10)}
+                  className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 hover:bg-gold-100 px-4 py-1.5 rounded-full border border-gold-200 transition-colors"
+                >
+                  Load 10 More ({homeFilteredProducts.length - visibleHomeProducts.length} left)
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
     );
   };
@@ -2115,36 +2176,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 </div>
 
                 {/* All Products on Home Page */}
-                <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100">
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <div>
-                      <h2 className="text-lg sm:text-xl font-black text-primary flex items-center gap-2">
-                        <ShoppingBag className="w-5 h-5 text-gold-500" />
-                        {lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products'}
-                      </h2>
-                      <p className="text-xs text-neutral-500 mt-0.5">
-                        {homeFilteredProducts.length} {homeFilteredProducts.length === 1 ? 'Product' : 'Products'} Available
-                      </p>
-                    </div>
-                    <button
-                      onClick={openCategoriesList}
-                      className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
-                    >
-                      {lang === 'ta' ? 'பிரிவுகள்' : 'All Categories'}
-                    </button>
-                  </div>
-
-                  {homeFilteredProducts.length === 0 ? (
-                    <div className="text-center py-12 text-neutral-400">
-                      <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                      <p>{t.noProducts}</p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                      {homeFilteredProducts.map(renderProductCard)}
-                    </div>
-                  )}
-                </div>
+                {renderHomeProductsSection(lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products', false)}
               </div>
             ) : (
               // INDIVIDUAL SHOP HOME
@@ -2313,33 +2345,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     )}
 
                     {/* All Products in this Shop */}
-                    <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 mt-4">
-                      <div className="flex items-center justify-between gap-3 mb-4">
-                        <div>
-                          <h3 className="text-base sm:text-lg font-black text-primary flex items-center gap-2">
-                            <ShoppingBag className="w-5 h-5 text-gold-500" />
-                            All Products in {shop?.name}
-                          </h3>
-                          <p className="text-xs text-neutral-500 mt-0.5">{homeFilteredProducts.length} items</p>
-                        </div>
-                        <button
-                          onClick={openCategoriesList}
-                          className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
-                        >
-                          Categories
-                        </button>
-                      </div>
-                      {homeFilteredProducts.length === 0 ? (
-                        <div className="text-center py-10 text-neutral-400">
-                          <Package className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                          <p>{t.noProducts}</p>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                          {homeFilteredProducts.map(renderProductCard)}
-                        </div>
-                      )}
-                    </div>
+                    {renderHomeProductsSection(`All Products in ${shop?.name || 'Shop'}`, true)}
                   </div>
                 );
               })()
