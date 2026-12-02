@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tags, Plus, Search, Edit2, Trash2, X, Loader2, Image as ImageIcon, ChevronRight, Layers, ArrowLeft } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-export default function CategoryManager({ products = [] }: { products?: any[] }) {
+export default function CategoryManager({ products = [], setApiCategories }: { products?: any[]; setApiCategories?: (cats: any[]) => void }) {
   const [categories, setCategories] = useState<any[]>([]);
   const [subcategories, setSubcategories] = useState<any[]>([]);
   const [shops, setShops] = useState<any[]>([]);
@@ -65,7 +65,10 @@ export default function CategoryManager({ products = [] }: { products?: any[] })
       const responses = await Promise.all(reqs);
       
       const catData = await responses[0].json();
-      if (Array.isArray(catData)) setCategories(catData);
+      if (Array.isArray(catData)) {
+        setCategories(catData);
+        if (setApiCategories) setApiCategories(catData);
+      }
       
       const subcatData = await responses[1].json();
       if (Array.isArray(subcatData)) setSubcategories(subcatData);

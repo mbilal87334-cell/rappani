@@ -61,7 +61,7 @@ export default function AdminApp({
         
         {/* Fully Implemented Premium UIs */}
         <Route path="/shops" element={<ShopsManager />} />
-        <Route path="/categories" element={<CategoryManager products={products} />} />
+        <Route path="/categories" element={<CategoryManager products={products} setApiCategories={setApiCategories} />} />
         <Route path="/legacy-categories" element={<CategoriesManager apiCategories={apiCategories} setApiCategories={setApiCategories} products={products} />} />
         <Route path="/customers" element={<CustomersList orders={orders} />} />
         <Route path="/revenue" element={<RevenueDashboard orders={orders} />} />

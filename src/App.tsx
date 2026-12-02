@@ -1,7 +1,7 @@
 import React, {  useState, useEffect, useRef, lazy, Suspense  } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Routes, Route, Link, useNavigate, Navigate, useParams } from 'react-router-dom';
-import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock } from 'lucide-react';
+import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock, Tag } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 import LocationMap from './LocationMap';
@@ -473,7 +473,7 @@ function getDistanceInKm(lat1: number, lon1: number, lat2: number, lon2: number)
 }
 
 // --- Visitor Panel ---
-function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId }: { products: Product[], settings: Record<string, string>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string }) {
+function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront }: { products: Product[], settings: Record<string, string>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void }) {
     const navigate = useNavigate();
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -971,13 +971,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [reviewText, setReviewText] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [currentTab, setCurrentTab] = useState<'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account'>(
-    () => initialShopId ? 'products' : ((localStorage.getItem('rappani_current_tab') as any) || 'home')
+    () => initialShopId ? 'home' : ((localStorage.getItem('rappani_current_tab') as any) || 'home')
   );
   const [selectedShopId, setSelectedShopId] = useState<string | null>(initialShopId || null);
   useEffect(() => {
     if (initialShopId) {
       setSelectedShopId(initialShopId);
-      setCurrentTab('products');
+      setSelectedCategory('All');
+      setCurrentTab('home');
     }
   }, [initialShopId]);
   
@@ -986,6 +987,20 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       localStorage.setItem('rappani_current_tab', currentTab);
     }
   }, [currentTab, initialShopId]);
+
+  const lastRefreshRef = useRef<number>(0);
+  useEffect(() => {
+    const triggerRefresh = () => {
+      const now = Date.now();
+      if (now - lastRefreshRef.current > 3000) {
+        lastRefreshRef.current = now;
+        onRefreshStorefront?.();
+      }
+    };
+    triggerRefresh();
+    window.addEventListener('focus', triggerRefresh);
+    return () => window.removeEventListener('focus', triggerRefresh);
+  }, [currentTab]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [lang, setLang] = useState<'en' | 'ta'>('en');
@@ -1151,7 +1166,8 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   };
 
   const getCategoryName = (catName: string) => {
-    const cat = categories.find(c => c.name === catName);
+    const normalized = (catName || '').trim().toLowerCase();
+    const cat = categories.find(c => (c.name || '').trim().toLowerCase() === normalized);
     if (!cat) return catName;
     if (lang === 'ta' && cat.ta) return cat.ta;
     if (lang === 'en' && cat.en) return cat.en;
@@ -1191,36 +1207,101 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   };
 
 
+  const publicProducts = products.filter(p => p.isVisible !== false);
+  const scopedProducts = selectedShopId
+    ? publicProducts.filter(p => p.shopId === selectedShopId)
+    : publicProducts;
+
+  const productMatchesCategory = (product: Product, cat: any) => {
+    if (!cat || cat.id === 'All' || cat.name === 'All') return true;
+    if (cat.name === 'Offers') {
+      return product.category === 'Offers' || (product.originalPrice !== undefined && product.originalPrice > product.price);
+    }
+    const catKey = (cat.name || '').trim().toLowerCase();
+    const prodCatKey = (product.category || '').trim().toLowerCase();
+    return Boolean((cat.id && (product as any).categoryId === cat.id) || (prodCatKey !== '' && prodCatKey === catKey));
+  };
+
+  const displayCategories: any[] = (() => {
+    const activeApiCats = apiCategories.filter((c: any) => c.status !== 'inactive');
+    const shopScopedCats = selectedShopId
+      ? activeApiCats.filter((c: any) =>
+          (c.storeId || 'main-shop') === selectedShopId ||
+          scopedProducts.some(p => productMatchesCategory(p, c))
+        )
+      : activeApiCats;
+
+    const map = new Map<string, any>();
+    for (const c of shopScopedCats) {
+      const key = (c.name || '').trim().toLowerCase();
+      if (!key || key === 'all') continue;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, { ...c });
+      } else {
+        map.set(key, {
+          ...existing,
+          image: existing.image || c.image,
+          icon: existing.icon || c.icon,
+          description: existing.description || c.description,
+        });
+      }
+    }
+
+    for (const p of scopedProducts) {
+      const rawName = (p.category || '').trim();
+      const key = rawName.toLowerCase();
+      if (!key || key === 'all' || map.has(key)) continue;
+      map.set(key, {
+        id: (p as any).categoryId || rawName,
+        name: rawName,
+        icon: '🏷️',
+        image: '',
+      });
+    }
+
+    if (map.size === 0 && !selectedShopId) {
+      return [
+        { id: 'Stationary', name: 'Stationary', icon: '📝', en: 'Stationery', ta: 'ஸ்டேஷனரி' },
+        { id: 'Fancy', name: 'Fancy Items', icon: '🎀', en: 'Fancy Items', ta: 'ஃபேன்ஸி பொருட்கள்' }
+      ];
+    }
+
+    return Array.from(map.values());
+  })();
+
   const categories = [
     { id: 'All', name: 'All', icon: '🛒', en: 'All', ta: 'அனைத்தும்' },
-    ...(apiCategories.length > 0 ? apiCategories : [
-      { id: 'Stationary', name: 'Stationary', icon: '📝', en: 'Stationery', ta: 'ஸ்டேஷனரி' },
-      { id: 'Fancy', name: 'Fancy Items', icon: '🎀', en: 'Fancy Items', ta: 'ஃபேன்ஸி பொருட்கள்' }
-    ])
+    ...displayCategories
   ];
 
-    const activeShopContext = selectedShopId 
+  const activeShopContext = selectedShopId 
     ? publicShops.find(s => s.id === selectedShopId) 
     : publicShops.find(s => s.id === 'main-shop') || publicShops[0];
 
-  const publicProducts = products.filter(p => p.isVisible !== false);
+  const homeFilteredProducts = scopedProducts.filter(product => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      product.name.toLowerCase().includes(q) ||
+      (product.category || '').toLowerCase().includes(q) ||
+      (product.brand || '').toLowerCase().includes(q)
+    );
+  });
 
-  const filteredProducts = publicProducts.filter(product => {
-    if (selectedShopId && product.shopId !== selectedShopId) {
-      return false;
-    }
+  const selectedCategoryObj = selectedCategory === 'All'
+    ? null
+    : displayCategories.find(c => (c.name || '').trim().toLowerCase() === selectedCategory.trim().toLowerCase()) || { name: selectedCategory };
 
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
-    let matchesCategory = false;
-
-    if (selectedCategory === 'All') {
-      matchesCategory = true;
-    } else if (selectedCategory === 'Offers') {
-      matchesCategory = product.category === 'Offers' || (product.originalPrice !== undefined && product.originalPrice > product.price);
-    } else {
-      matchesCategory = product.category === selectedCategory;
-    }
-
+  const filteredProducts = scopedProducts.filter(product => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = !q ||
+      product.name.toLowerCase().includes(q) ||
+      (product.category || '').toLowerCase().includes(q) ||
+      (product.brand || '').toLowerCase().includes(q);
+    const matchesCategory = selectedCategory === 'All'
+      ? true
+      : productMatchesCategory(product, selectedCategoryObj);
     return matchesSearch && matchesCategory;
   });
 
@@ -1256,6 +1337,65 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         return item;
       }));
     }
+  };
+
+  const renderProductCard = (product: Product) => {
+    const cartItem = cart.find(item => item.product.id === product.id);
+    const qty = cartItem ? cartItem.quantity : 0;
+    return (
+      <div key={product.id} className="bg-white p-2.5 rounded-xl shadow-sm border border-neutral-200/80 hover:border-gold-400 hover:shadow-md transition-all flex flex-col relative">
+        <div className="cursor-pointer group" onClick={() => setSelectedProduct(product)}>
+          <div className="w-full aspect-square bg-white mb-2 overflow-hidden flex items-center justify-center relative p-2 rounded-lg">
+            <img src={getPremiumImageUrl(product.image) || "https://placehold.co/400x400?text=No+Image"} alt={product.name} className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300" />
+            {product.originalPrice && product.originalPrice > product.price && (
+              <span className="absolute bottom-0 left-0 premium-button text-[9px] font-bold px-1.5 py-0.5 rounded-tr-lg z-10">
+                {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
+              </span>
+            )}
+          </div>
+          <h4 className="font-semibold text-primary-light text-xs mb-1 line-clamp-2 leading-tight h-8 group-hover:text-gold-500 transition-colors">{product.name}</h4>
+          {product.shopId && (
+            <p className="text-[9px] text-blue-500 font-bold mb-1 flex items-center gap-0.5 mt-1">
+              <Store className="w-3 h-3" />
+              {publicShops.find(s => s.id === product.shopId)?.name || 'Store'}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1 mb-2">
+          {product.reviews && product.reviews.length > 0 ? (
+            <>
+              <span className="premium-button text-[9px] font-bold px-1 py-0.5 rounded flex items-center gap-0.5">
+                {(product.reviews.reduce((sum, r) => sum + r.rating, 0) / product.reviews.length).toFixed(1)} <Star className="w-2 h-2 fill-white" />
+              </span>
+              <span className="text-[9px] text-neutral-400">({product.reviews.length})</span>
+            </>
+          ) : (
+            <span className="text-[9px] text-neutral-400 italic">No Ratings</span>
+          )}
+        </div>
+        <div className="mt-auto">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span className="font-bold text-primary text-sm">₹{product.price}</span>
+            {product.originalPrice && product.originalPrice > product.price && (
+              <span className="text-[10px] text-neutral-500 line-through">₹{product.originalPrice}</span>
+            )}
+          </div>
+          <div className="mt-2">
+            {qty > 0 ? (
+              <div className="flex items-center justify-between border border-neutral-300 rounded-lg overflow-hidden h-7">
+                <button onClick={() => updateQuantity(product.id, qty - 1)} className="bg-neutral-100 text-neutral-500 w-8 h-full flex items-center justify-center font-bold">-</button>
+                <span className="text-xs font-bold text-primary">{qty}</span>
+                <button onClick={() => updateQuantity(product.id, qty + 1)} className="bg-neutral-100 text-neutral-500 w-8 h-full flex items-center justify-center font-bold">+</button>
+              </div>
+            ) : (
+              <button onClick={() => addToCart(product)} className="w-full bg-white text-gold-500 text-xs font-bold py-1.5 rounded-lg border border-gold-500 hover:bg-gold-500/10 transition-colors uppercase">
+                Add
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const cartTotalAmount = Math.round(cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0));
@@ -1805,7 +1945,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           )}
         </div>
         {/* Search Bar */}
-        {currentTab === 'products' && (
+        {(currentTab === 'home' || currentTab === 'products') && (
           <div className="px-4 pb-3">
             <div className="relative">
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
@@ -1940,6 +2080,38 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                      ))}
                    </div>
                 </div>
+
+                {/* All Products on Home Page */}
+                <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100">
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-black text-primary flex items-center gap-2">
+                        <ShoppingBag className="w-5 h-5 text-gold-500" />
+                        {lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products'}
+                      </h2>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        {homeFilteredProducts.length} {homeFilteredProducts.length === 1 ? 'Product' : 'Products'} Available
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setCurrentTab('products')}
+                      className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+                    >
+                      {lang === 'ta' ? 'பிரிவுகள்' : 'All Categories'}
+                    </button>
+                  </div>
+
+                  {homeFilteredProducts.length === 0 ? (
+                    <div className="text-center py-12 text-neutral-400">
+                      <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                      <p>{t.noProducts}</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {homeFilteredProducts.map(renderProductCard)}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               // INDIVIDUAL SHOP HOME
@@ -2055,12 +2227,16 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                            <div className="w-14 h-14 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-500 shadow-sm hover:scale-105 transition-transform"><LayoutGrid className="w-6 h-6"/></div>
                            <span className="text-xs font-bold text-primary text-center leading-tight">All Products</span>
                         </div>
-                        {categories.filter(cat => shopProducts.some(p => getCategoryName(p.category) === getCategoryName(cat.name))).map((cat, idx) => (
-                          <div key={idx} onClick={() => { setSelectedCategory(cat.name); setCurrentTab('products'); }} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[70px]">
-                            <div className="w-14 h-14 bg-gold-500/10 rounded-full flex items-center justify-center text-gold-500 border border-gold-500/20 hover:scale-105 transition-transform">
-                               {cat.icon}
+                        {displayCategories.map((cat, idx) => (
+                          <div key={cat.id || idx} onClick={() => { setSelectedCategory(cat.name); setCurrentTab('products'); }} className="flex flex-col items-center gap-1.5 cursor-pointer min-w-[72px]">
+                            <div className="w-14 h-14 bg-gold-500/10 rounded-2xl overflow-hidden flex items-center justify-center text-gold-500 border border-gold-500/20 hover:scale-105 transition-transform text-2xl">
+                               {cat.image ? (
+                                 <img src={getPremiumImageUrl(cat.image)} alt={getCategoryName(cat.name)} className="w-full h-full object-cover" />
+                               ) : (
+                                 cat.icon || <Tag className="w-5 h-5" />
+                               )}
                             </div>
-                            <span className="text-[10px] font-medium text-center text-primary-light leading-tight">{getCategoryName(cat.name)}</span>
+                            <span className="text-[10px] font-semibold text-center text-primary-light leading-tight line-clamp-2 max-w-[72px]">{getCategoryName(cat.name)}</span>
                           </div>
                         ))}
                       </div>
@@ -2102,7 +2278,35 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                          </div>
                       </div>
                     )}
-                    
+
+                    {/* All Products in this Shop */}
+                    <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 mt-4">
+                      <div className="flex items-center justify-between gap-3 mb-4">
+                        <div>
+                          <h3 className="text-base sm:text-lg font-black text-primary flex items-center gap-2">
+                            <ShoppingBag className="w-5 h-5 text-gold-500" />
+                            All Products in {shop?.name}
+                          </h3>
+                          <p className="text-xs text-neutral-500 mt-0.5">{homeFilteredProducts.length} items</p>
+                        </div>
+                        <button
+                          onClick={() => setCurrentTab('products')}
+                          className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+                        >
+                          Categories
+                        </button>
+                      </div>
+                      {homeFilteredProducts.length === 0 ? (
+                        <div className="text-center py-10 text-neutral-400">
+                          <Package className="w-10 h-10 mx-auto mb-2 opacity-50" />
+                          <p>{t.noProducts}</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                          {homeFilteredProducts.map(renderProductCard)}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()
@@ -2142,111 +2346,137 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         )}
 
         {currentTab === 'products' && (
-          <div className="space-y-4">
-            {/* Filter Chips */}
-            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-              {categories.filter(cat => !selectedShopId || publicProducts.filter(p => p.shopId === selectedShopId).some(p => getCategoryName(p.category) === getCategoryName(cat.name))).map(cat => (
-                 <button 
-                   key={cat.id}
-                   onClick={() => setSelectedCategory(cat.name)}
-                   className={`whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-bold transition-all shadow-sm border ${selectedCategory === cat.name ? 'premium-button border-gold-500' : 'bg-white text-primary-light border-neutral-300 hover:bg-gold-50'}`}
-                 >
-                   {getCategoryName(cat.name)}
-                 </button>
-              ))}
+          <div className="space-y-6">
+            {/* Categories Grid - Separate Neat Box for Every Category */}
+            <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-black text-primary flex items-center gap-2">
+                    <LayoutGrid className="w-5 h-5 text-gold-500" />
+                    {lang === 'ta' ? 'அனைத்து பிரிவுகள்' : 'All Categories'}
+                  </h2>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    {displayCategories.length} {displayCategories.length === 1 ? 'Category' : 'Categories'} available — tap a box to view products
+                  </p>
+                </div>
+                {selectedCategory !== 'All' && (
+                  <button
+                    onClick={() => setSelectedCategory('All')}
+                    className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+                  >
+                    Show All
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                {/* All Products Box */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('All')}
+                  className={`group rounded-2xl p-3.5 border text-center flex flex-col items-center justify-between transition-all duration-200 cursor-pointer ${
+                    selectedCategory === 'All'
+                      ? 'border-gold-500 bg-gradient-to-b from-amber-50/90 to-white ring-2 ring-gold-500/20 shadow-md'
+                      : 'border-neutral-200/80 bg-white hover:border-gold-400 hover:shadow-md hover:-translate-y-0.5'
+                  }`}
+                >
+                  <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center mb-2.5 transition-transform group-hover:scale-105 ${
+                    selectedCategory === 'All'
+                      ? 'bg-gradient-to-br from-amber-400 to-amber-500 text-white shadow-sm'
+                      : 'bg-gradient-to-br from-amber-50 to-orange-50 text-gold-600 border border-amber-200/60'
+                  }`}>
+                    <LayoutGrid className="w-7 h-7" />
+                  </div>
+                  <span className="font-bold text-xs sm:text-sm text-primary leading-snug line-clamp-2 min-h-[2.25rem] flex items-center justify-center">
+                    {lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products'}
+                  </span>
+                  <span className={`mt-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                    selectedCategory === 'All'
+                      ? 'bg-gold-500 text-black'
+                      : 'bg-neutral-100 text-neutral-600'
+                  }`}>
+                    {scopedProducts.length} {scopedProducts.length === 1 ? 'Item' : 'Items'}
+                  </span>
+                </button>
+
+                {/* Individual Box for Every Dynamic Category */}
+                {displayCategories.map((cat) => {
+                  const isSelected = selectedCategory.trim().toLowerCase() === (cat.name || '').trim().toLowerCase();
+                  const catCount = scopedProducts.filter(p => productMatchesCategory(p, cat)).length;
+                  return (
+                    <button
+                      type="button"
+                      key={cat.id || cat.name}
+                      onClick={() => {
+                        setSelectedCategory(cat.name);
+                        document.getElementById('category-products-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className={`group rounded-2xl p-3.5 border text-center flex flex-col items-center justify-between transition-all duration-200 cursor-pointer ${
+                        isSelected
+                          ? 'border-gold-500 bg-gradient-to-b from-amber-50/90 to-white ring-2 ring-gold-500/20 shadow-md'
+                          : 'border-neutral-200/80 bg-white hover:border-gold-400 hover:shadow-md hover:-translate-y-0.5'
+                      }`}
+                    >
+                      <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center mb-2.5 overflow-hidden transition-transform group-hover:scale-105 ${
+                        cat.image
+                          ? 'bg-neutral-50 border border-neutral-200/80'
+                          : isSelected
+                            ? 'bg-gradient-to-br from-amber-400 to-amber-500 text-white shadow-sm'
+                            : 'bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200/60'
+                      }`}>
+                        {cat.image ? (
+                          <img
+                            src={getPremiumImageUrl(cat.image)}
+                            alt={getCategoryName(cat.name)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : cat.icon ? (
+                          <span className="text-3xl leading-none select-none">{cat.icon}</span>
+                        ) : (
+                          <Tag className={`w-6 h-6 ${isSelected ? 'text-white' : 'text-gold-600'}`} />
+                        )}
+                      </div>
+                      <span className="font-bold text-xs sm:text-sm text-primary leading-snug line-clamp-2 min-h-[2.25rem] flex items-center justify-center">
+                        {getCategoryName(cat.name)}
+                      </span>
+                      <span className={`mt-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                        isSelected
+                          ? 'bg-gold-500 text-black'
+                          : 'bg-neutral-100 text-neutral-600'
+                      }`}>
+                        {catCount} {catCount === 1 ? 'Item' : 'Items'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Product List */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-              {filteredProducts.length === 0 ? (
-                <div className="col-span-2 text-center py-12 text-neutral-400">
-                  <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                  <p>{t.noProducts}</p>
-                </div>
-              ) : (
-                filteredProducts.slice(0, productsVisibleCount).map(product => {
-                  const cartItem = cart.find(item => item.product.id === product.id);
-                  const qty = cartItem ? cartItem.quantity : 0;
-                  return (
-                    <div key={product.id} className="bg-white p-2 rounded-sm shadow-sm border border-neutral-300/50 flex flex-col relative">
-                       
-                       <div className="cursor-pointer group" onClick={() => setSelectedProduct(product)}>
-                         <div className="w-full aspect-square bg-white mb-2 overflow-hidden flex items-center justify-center relative p-2">
-                           <img src={getPremiumImageUrl(product.image) || "https://placehold.co/400x400?text=No+Image"} alt={product.name} className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300" />
-                           {product.originalPrice && product.originalPrice > product.price && (
-                             <span className="absolute bottom-0 left-0 premium-button text-[9px] font-bold px-1.5 py-0.5 rounded-tr-lg z-10">
-                               {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
-                             </span>
-                           )}
-                         </div>
-                         <h4 className="font-medium text-primary-light text-xs mb-1 line-clamp-2 leading-tight h-8 group-hover:text-gold-500 transition-colors">{product.name}</h4>
-                         {product.shopId && (
-                           <p className="text-[9px] text-blue-500 font-bold mb-1 flex items-center gap-0.5 mt-1">
-                             <Store className="w-3 h-3" />
-                             {publicShops.find(s => s.id === product.shopId)?.name || 'Store'}
-                           </p>
-                         )}
-                       </div>
-                       <div className="flex items-center gap-1 mb-2">
-                         {product.reviews && product.reviews.length > 0 ? (
-                           <>
-                             <span className="premium-button text-[9px] font-bold px-1 py-0.5 rounded flex items-center gap-0.5">
-                               {(product.reviews.reduce((sum, r) => sum + r.rating, 0) / product.reviews.length).toFixed(1)} <Star className="w-2 h-2 fill-white" />
-                             </span>
-                             <span className="text-[9px] text-neutral-400">({product.reviews.length})</span>
-                           </>
-                         ) : (
-                           <span className="text-[9px] text-neutral-400 italic">No Ratings</span>
-                         )}
-                       </div>
-                       <div className="mt-auto">
-                         <div className="flex items-baseline gap-1.5 flex-wrap">
-                           <span className="font-bold text-primary text-sm">₹{product.price}</span>
-                           {product.originalPrice && product.originalPrice > product.price && (
-                             <span className="text-[10px] text-neutral-500 line-through">₹{product.originalPrice}</span>
-                           )}
-                         </div>
-                         <div className="mt-2">
-                         {qty > 0 ? (
-                            <div className="flex items-center justify-between border border-neutral-300 rounded-sm overflow-hidden h-7">
-                              <button onClick={() => updateQuantity(product.id, qty - 1)} className="bg-neutral-100 text-neutral-500 w-8 h-full flex items-center justify-center font-bold">-</button>
-                              <span className="text-xs font-bold text-primary">{qty}</span>
-                              <button onClick={() => updateQuantity(product.id, qty + 1)} className="bg-neutral-100 text-neutral-500 w-8 h-full flex items-center justify-center font-bold">+</button>
-                            </div>
-                         ) : (
-                            <button onClick={() => addToCart(product)} className="w-full bg-white text-gold-500 text-xs font-bold py-1.5 rounded-sm border border-gold-500 hover:bg-gold-500/10 transition-colors uppercase">
-                              Add
-                            </button>
-                         )}
-                         </div>
-                       </div>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-            
-            { (filteredProducts.length > productsVisibleCount || hasMore) && (
-              <div className="flex justify-center mt-6 mb-8">
-                <button 
-                  onClick={() => {
-                    if (filteredProducts.length > productsVisibleCount) {
-                      setProductsVisibleCount(prev => prev + 10);
-                    } else if (loadMoreProducts) {
-                      loadMoreProducts();
-                    }
-                  }} 
-                  disabled={isLoadingMore}
-                  className="bg-white border-2 border-gold-500 text-gold-500 font-bold py-2.5 px-8 rounded-full shadow-sm hover:bg-gold-500/10 transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {isLoadingMore ? (
-                    <><div className="w-4 h-4 border-2 border-gold-500 border-t-transparent rounded-full animate-spin"></div> Loading...</>
-                  ) : (
-                    "Load More Products"
-                  )}
-                </button>
+            {/* Products for Selected Category */}
+            <div id="category-products-section" className="space-y-3 scroll-mt-24">
+              <div className="flex items-center justify-between px-1">
+                <h3 className="text-base sm:text-lg font-black text-primary flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5 text-gold-500" />
+                  {selectedCategory === 'All'
+                    ? (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products')
+                    : getCategoryName(selectedCategory)}
+                  <span className="text-xs font-bold bg-white border border-neutral-200 text-neutral-600 px-2.5 py-0.5 rounded-full">
+                    {filteredProducts.length}
+                  </span>
+                </h3>
               </div>
-            )}
+
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                {filteredProducts.length === 0 ? (
+                  <div className="col-span-full text-center py-12 text-neutral-400 bg-white rounded-2xl border border-neutral-100">
+                    <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                    <p>{t.noProducts}</p>
+                  </div>
+                ) : (
+                  filteredProducts.map(renderProductCard)
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -3607,27 +3837,57 @@ export default function App() {
     }
   };
 
+  const loadAllPublicProducts = async () => {
+    const firstPage = await fetchProducts(1, 500);
+    let combined = firstPage.products || firstPage || [];
+    if (firstPage.totalPages && firstPage.totalPages > 1) {
+      const remainingPages = [];
+      for (let p = 2; p <= firstPage.totalPages; p++) {
+        remainingPages.push(fetchProducts(p, 500));
+      }
+      const restResults = await Promise.all(remainingPages);
+      for (const r of restResults) {
+        combined = [...combined, ...(r.products || [])];
+      }
+    }
+    return combined;
+  };
+
+  const refreshStorefrontData = async () => {
+    try {
+      const isAdmin = !!localStorage.getItem('adminToken');
+      const [allProducts, cats, shopsData] = await Promise.all([
+        (isAdmin ? fetchAllAdminProducts() : loadAllPublicProducts()).catch(() => null),
+        fetchCategoriesApi().catch(() => null),
+        fetchPublicShopsApi().catch(() => null),
+      ]);
+      if (Array.isArray(allProducts)) setProducts(allProducts);
+      if (Array.isArray(cats)) setApiCategories(cats);
+      if (Array.isArray(shopsData)) setPublicShops(shopsData);
+    } catch (e) {
+      console.error("Failed to refresh storefront data", e);
+    }
+  };
+
   useEffect(() => {
     async function loadData() {
       try {
         const isAdmin = !!localStorage.getItem('adminToken');
         const [allProducts, allSettings] = await Promise.all([
-          (isAdmin ? fetchAllAdminProducts() : fetchProducts(1)).catch(() => ({ products: [], totalPages: 1, page: 1 })),
+          (isAdmin ? fetchAllAdminProducts() : loadAllPublicProducts()).catch(() => []),
           fetchSettings().catch(() => [])
         ]);
-        setProducts(allProducts.products || allProducts);
-        if (!isAdmin && allProducts.totalPages) {
-          setPage(allProducts.page || 1);
-          setHasMore((allProducts.page || 1) < allProducts.totalPages);
-        }
+        setProducts(Array.isArray(allProducts) ? allProducts : (allProducts.products || []));
+        setPage(1);
+        setHasMore(false);
         const settingsMap = allSettings.reduce((acc: any, curr: any) => ({ ...acc, [curr.key]: curr.value }), {});
         setSettings(settingsMap);
         
         if (isAdmin) {
           fetchOrders().then(data => setOrders(Array.isArray(data) ? data : [])).catch(console.error);
         }
-        fetchCategoriesApi().then(data => setApiCategories(data)).catch(console.error);
-        fetchPublicShopsApi().then(data => setPublicShops(data)).catch(console.error);
+        fetchCategoriesApi().then(data => setApiCategories(Array.isArray(data) ? data : [])).catch(console.error);
+        fetchPublicShopsApi().then(data => setPublicShops(Array.isArray(data) ? data : [])).catch(console.error);
       } catch (e) {
         console.error("Failed to load backend data", e);
       } finally {
@@ -3642,8 +3902,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} />} />
-        <Route path="/" element={<VisitorPanel products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} />} />
+        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} />} />
+        <Route path="/" element={<VisitorPanel products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} />} />
         <Route path="/admin/*" element={
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="w-8 h-8 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div></div>}>
             <AdminApp orders={orders} products={products} setProducts={setProducts} apiCategories={apiCategories} setApiCategories={setApiCategories} settings={settings} setSettings={setSettings} />
