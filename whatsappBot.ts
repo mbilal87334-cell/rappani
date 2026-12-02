@@ -15,19 +15,40 @@ let isConnecting = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let consecutiveFailures = 0;
 
-// Create the logger
-const logger = pino({ level: 'silent' });
-
+// Create the logger (warn level so pairing/connection issues appear in server logs)
+const logger = pino({ level: 'warn' });
 
 const useMongoDBAuthState = async () => {
     const WhatsAppAuth = mongoose.model('WhatsAppAuth');
+    const keyLocks = new Map<string, Promise<void>>();
+    const pendingTasks = new Set<Promise<void>>();
+
+    const enqueueByKey = (key: string, fn: () => Promise<void>): Promise<void> => {
+        const prev = keyLocks.get(key) || Promise.resolve();
+        const next = prev.catch(() => {}).then(fn);
+        const tracked = next.finally(() => {
+            if (keyLocks.get(key) === next) {
+                keyLocks.delete(key);
+            }
+            pendingTasks.delete(tracked);
+        });
+        keyLocks.set(key, next);
+        pendingTasks.add(tracked);
+        return tracked;
+    };
 
     const writeData = async (data: any, id: string) => {
         const serialized = JSON.stringify(data, BufferJSON.replacer);
-        await WhatsAppAuth.findByIdAndUpdate(id, { data: serialized }, { upsert: true });
+        await enqueueByKey(id, async () => {
+            await WhatsAppAuth.findByIdAndUpdate(id, { data: serialized }, { upsert: true });
+        });
     };
 
     const readData = async (id: string) => {
+        const pending = keyLocks.get(id);
+        if (pending) {
+            await pending.catch(() => {});
+        }
         const doc = await WhatsAppAuth.findById(id);
         if (doc) {
             try {
@@ -40,7 +61,9 @@ const useMongoDBAuthState = async () => {
     };
 
     const removeData = async (id: string) => {
-        await WhatsAppAuth.findByIdAndDelete(id);
+        await enqueueByKey(id, async () => {
+            await WhatsAppAuth.findByIdAndDelete(id);
+        });
     };
 
     let creds = await readData('creds');
@@ -53,8 +76,8 @@ const useMongoDBAuthState = async () => {
         state: {
             creds,
             keys: {
-                get: async (type, ids) => {
-                    const data = {};
+                get: async (type: string, ids: string[]) => {
+                    const data: Record<string, any> = {};
                     await Promise.all(
                         ids.map(async id => {
                             let value = await readData(`${type}-${id}`);
@@ -66,8 +89,8 @@ const useMongoDBAuthState = async () => {
                     );
                     return data;
                 },
-                set: async (data) => {
-                    const tasks = [];
+                set: async (data: Record<string, Record<string, any>>) => {
+                    const tasks: Promise<void>[] = [];
                     for (const category in data) {
                         for (const id in data[category]) {
                             const value = data[category][id];
@@ -76,10 +99,23 @@ const useMongoDBAuthState = async () => {
                         }
                     }
                     await Promise.all(tasks);
+                },
+                clear: async () => {
+                    await WhatsAppAuth.deleteMany({ _id: { $ne: 'creds' } });
                 }
             }
         },
-        saveCreds: () => writeData(creds, 'creds')
+        saveCreds: (update?: any) => {
+            if (update && typeof update === 'object') {
+                Object.assign(creds, update);
+            }
+            return writeData(creds, 'creds');
+        },
+        flushAuthSaves: async () => {
+            while (pendingTasks.size > 0) {
+                await Promise.all(Array.from(pendingTasks));
+            }
+        }
     };
 };
 
@@ -128,6 +164,39 @@ export async function resetWhatsAppSession() {
     await connectToWhatsApp();
 }
 
+export async function requestWhatsAppPairingCode(phone: string): Promise<string> {
+    let formattedPhone = phone.replace(/\D/g, '');
+    if (formattedPhone.length === 10) {
+        formattedPhone = '91' + formattedPhone;
+    }
+    if (formattedPhone.length < 11) {
+        throw new Error('Please enter a valid phone number with country code (or 10-digit Indian number).');
+    }
+
+    if (!waSocket || isWaConnected) {
+        await resetWhatsAppSession();
+    } else if (!waQrCode && waSocket.authState?.creds?.registered) {
+        await resetWhatsAppSession();
+    }
+
+    // Wait up to 8 seconds for socket & QR/pairing readiness
+    for (let i = 0; i < 16; i++) {
+        if (waSocket && (waQrCode || !waSocket.authState?.creds?.registered)) {
+            try {
+                const code = await waSocket.requestPairingCode(formattedPhone);
+                if (code) {
+                    waLastError = null;
+                    return code;
+                }
+            } catch (err: any) {
+                if (i === 15) throw err;
+            }
+        }
+        await new Promise(r => setTimeout(r, 500));
+    }
+    throw new Error('WhatsApp socket is not ready yet. Please click Generate New QR and try again.');
+}
+
 export async function connectToWhatsApp() {
     if (isConnecting) return;
     isConnecting = true;
@@ -135,7 +204,7 @@ export async function connectToWhatsApp() {
 
     try {
         closeExistingSocket();
-        const { state, saveCreds } = await useMongoDBAuthState();
+        const { state, saveCreds, flushAuthSaves } = await useMongoDBAuthState();
 
         let version: [number, number, number] | undefined;
         try {
@@ -157,15 +226,31 @@ export async function connectToWhatsApp() {
             auth: state,
             printQRInTerminal: false,
             logger,
-            browser: Browsers.macOS('Chrome')
+            browser: Browsers.macOS('Chrome'),
+            syncFullHistory: false,
+            markOnlineOnConnect: false,
+            connectTimeoutMs: 60000,
+            defaultQueryTimeoutMs: 60000,
+            keepAliveIntervalMs: 25000,
+            qrTimeout: 45000
         });
         waSocket = sock;
 
-        sock.ev.on('creds.update', saveCreds);
+        sock.ev.on('creds.update', (update) => {
+            saveCreds(update).catch(err => console.error('[WhatsApp] Failed saving creds:', err));
+        });
 
         sock.ev.on('connection.update', async (update: any) => {
             if (waSocket !== sock) return;
-            const { connection, lastDisconnect, qr } = update;
+            const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+            if (isNewLogin) {
+                waQrCode = null;
+                waStatus = 'reconnecting';
+                waLastError = 'QR Scanned! Completing pairing...';
+                console.log('[WhatsApp] QR scanned (isNewLogin). Flushing credentials...');
+                await flushAuthSaves();
+            }
 
             if (qr) {
                 try {
@@ -186,13 +271,22 @@ export async function connectToWhatsApp() {
                 isWaConnected = false;
                 const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
                 const errMsg = lastDisconnect?.error?.message || `Disconnected (code: ${statusCode || 'unknown'})`;
+                const isRestartRequired = statusCode === DisconnectReason.restartRequired;
                 const isLoggedOutOrBad =
                     statusCode === DisconnectReason.loggedOut ||
                     statusCode === DisconnectReason.badSession;
 
                 console.log('[WhatsApp] Connection closed due to', lastDisconnect?.error, ', statusCode:', statusCode);
 
-                if (isLoggedOutOrBad || consecutiveFailures >= 3) {
+                if (isRestartRequired) {
+                    // Normal step immediately after QR scan pairing (515)
+                    waQrCode = null;
+                    waStatus = 'reconnecting';
+                    waLastError = 'Completing WhatsApp connection...';
+                    consecutiveFailures = 0;
+                    await flushAuthSaves();
+                    scheduleReconnect(300);
+                } else if (isLoggedOutOrBad || (!state.creds?.me?.id && consecutiveFailures >= 5)) {
                     console.log('[WhatsApp] Clearing stale auth and generating a fresh QR code...');
                     waQrCode = null;
                     waStatus = 'initializing';
@@ -203,12 +297,13 @@ export async function connectToWhatsApp() {
                     } catch (e) {
                         console.error('[WhatsApp] Auth cleanup error:', e);
                     }
-                    scheduleReconnect(2000);
+                    scheduleReconnect(1500);
                 } else {
                     consecutiveFailures += 1;
                     waStatus = 'reconnecting';
                     waLastError = errMsg;
-                    scheduleReconnect(5000);
+                    await flushAuthSaves();
+                    scheduleReconnect(3000);
                 }
             } else if (connection === 'open') {
                 console.log('[WhatsApp] Successfully Connected!');
@@ -217,6 +312,7 @@ export async function connectToWhatsApp() {
                 waStatus = 'connected';
                 waLastError = null;
                 consecutiveFailures = 0;
+                await flushAuthSaves();
             }
         });
 

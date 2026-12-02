@@ -13,7 +13,7 @@ import { v2 as cloudinary } from "cloudinary";
 import { CloudinaryStorage } from "multer-storage-cloudinary";
 import Razorpay from "razorpay";
 import crypto from "crypto";
-import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, resetWhatsAppSession, sendWhatsAppMessage } from "./whatsappBot";
+import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, resetWhatsAppSession, requestWhatsAppPairingCode, sendWhatsAppMessage } from "./whatsappBot";
 
 dotenv.config();
 
@@ -1709,6 +1709,19 @@ async function startServer() {
       res.json({ success: true, connected: isWaConnected, qr: waQrCode, status: waStatus });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || "Failed to reset WhatsApp session" });
+    }
+  });
+
+  app.post("/api/admin/whatsapp/pairing-code", authenticateToken, verifySuperAdmin, async (req, res) => {
+    try {
+      const { phone } = req.body;
+      if (!phone) {
+        return res.status(400).json({ success: false, error: "Phone number is required" });
+      }
+      const code = await requestWhatsAppPairingCode(String(phone));
+      res.json({ success: true, code });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || "Failed to generate pairing code" });
     }
   });
 
