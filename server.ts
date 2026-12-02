@@ -13,7 +13,7 @@ import { v2 as cloudinary } from "cloudinary";
 import { CloudinaryStorage } from "multer-storage-cloudinary";
 import Razorpay from "razorpay";
 import crypto from "crypto";
-import { connectToWhatsApp, waQrCode, isWaConnected, sendWhatsAppMessage } from "./whatsappBot";
+import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, resetWhatsAppSession, sendWhatsAppMessage } from "./whatsappBot";
 
 dotenv.config();
 
@@ -1700,7 +1700,16 @@ async function startServer() {
 
   // --- Admin WhatsApp API ---
   app.get("/api/admin/whatsapp/status", authenticateToken, verifySuperAdmin, (req, res) => {
-    res.json({ connected: isWaConnected, qr: waQrCode });
+    res.json({ connected: isWaConnected, qr: waQrCode, status: waStatus, error: waLastError });
+  });
+
+  app.post("/api/admin/whatsapp/reset", authenticateToken, verifySuperAdmin, async (req, res) => {
+    try {
+      await resetWhatsAppSession();
+      res.json({ success: true, connected: isWaConnected, qr: waQrCode, status: waStatus });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || "Failed to reset WhatsApp session" });
+    }
   });
 
   // --- Notification Routes ---

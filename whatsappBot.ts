@@ -1,7 +1,6 @@
-import makeWASocket, { DisconnectReason, initAuthCreds, BufferJSON, proto } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, initAuthCreds, BufferJSON, proto, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } from '@whiskeysockets/baileys';
 import mongoose from 'mongoose';
 import { Boom } from '@hapi/boom';
-import path from 'path';
 import QRCode from 'qrcode';
 import pino from 'pino';
 
@@ -9,6 +8,12 @@ import pino from 'pino';
 export let waSocket: any = null;
 export let waQrCode: string | null = null;
 export let isWaConnected = false;
+export let waStatus: 'initializing' | 'qr_ready' | 'connected' | 'reconnecting' | 'error' = 'initializing';
+export let waLastError: string | null = null;
+
+let isConnecting = false;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let consecutiveFailures = 0;
 
 // Create the logger
 const logger = pino({ level: 'silent' });
@@ -25,7 +30,11 @@ const useMongoDBAuthState = async () => {
     const readData = async (id: string) => {
         const doc = await WhatsAppAuth.findById(id);
         if (doc) {
-            return JSON.parse((doc as any).data, BufferJSON.reviver);
+            try {
+                return JSON.parse((doc as any).data, BufferJSON.reviver);
+            } catch {
+                return null;
+            }
         }
         return null;
     };
@@ -74,67 +83,159 @@ const useMongoDBAuthState = async () => {
     };
 };
 
+function scheduleReconnect(delayMs = 5000) {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+    }
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectToWhatsApp().catch(err => console.error('[WhatsApp] Reconnect error:', err));
+    }, delayMs);
+}
+
+function closeExistingSocket() {
+    if (waSocket) {
+        try {
+            waSocket.ev?.removeAllListeners?.('creds.update');
+            waSocket.ev?.removeAllListeners?.('connection.update');
+            waSocket.ev?.removeAllListeners?.('messages.upsert');
+            waSocket.end?.(undefined);
+        } catch (err) {
+            // Ignore cleanup errors
+        }
+        waSocket = null;
+    }
+}
+
+export async function resetWhatsAppSession() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    closeExistingSocket();
+    isConnecting = false;
+    isWaConnected = false;
+    waQrCode = null;
+    waStatus = 'initializing';
+    waLastError = null;
+    consecutiveFailures = 0;
+    try {
+        await mongoose.model('WhatsAppAuth').deleteMany({});
+        console.log('[WhatsApp] Cleared saved auth session for fresh QR.');
+    } catch (err) {
+        console.error('[WhatsApp] Failed to clear auth session:', err);
+    }
+    await connectToWhatsApp();
+}
+
 export async function connectToWhatsApp() {
-    const { state, saveCreds } = await useMongoDBAuthState();
+    if (isConnecting) return;
+    isConnecting = true;
+    waStatus = 'initializing';
 
-    waSocket = makeWASocket({
-        auth: state,
-        printQRInTerminal: false,
-        logger,
-        browser: ['Rappani Store Bot', 'Chrome', '1.0.0']
-    });
+    try {
+        closeExistingSocket();
+        const { state, saveCreds } = await useMongoDBAuthState();
 
-    waSocket.ev.on('creds.update', saveCreds);
-
-    waSocket.ev.on('connection.update', async (update: any) => {
-        const { connection, lastDisconnect, qr } = update;
-
-        if (qr) {
-            // Generate base64 QR code image
+        let version: [number, number, number] | undefined;
+        try {
+            const latest = await fetchLatestBaileysVersion();
+            version = latest.version;
+            console.log('[WhatsApp] Using WA Web version:', version, 'isLatest:', latest.isLatest);
+        } catch (err) {
             try {
-                waQrCode = await QRCode.toDataURL(qr);
+                const fallback = await fetchLatestWaWebVersion({});
+                version = fallback.version;
+                console.log('[WhatsApp] Using fallback WA Web version:', version);
+            } catch (fallbackErr) {
+                console.warn('[WhatsApp] Could not fetch latest WA Web version, using Baileys default');
+            }
+        }
+
+        const sock = makeWASocket({
+            ...(version ? { version } : {}),
+            auth: state,
+            printQRInTerminal: false,
+            logger,
+            browser: Browsers.macOS('Chrome')
+        });
+        waSocket = sock;
+
+        sock.ev.on('creds.update', saveCreds);
+
+        sock.ev.on('connection.update', async (update: any) => {
+            if (waSocket !== sock) return;
+            const { connection, lastDisconnect, qr } = update;
+
+            if (qr) {
+                try {
+                    waQrCode = await QRCode.toDataURL(qr);
+                    isWaConnected = false;
+                    waStatus = 'qr_ready';
+                    waLastError = null;
+                    consecutiveFailures = 0;
+                    console.log('[WhatsApp] Generated new QR Code for Admin Panel');
+                } catch (err: any) {
+                    waLastError = err?.message || 'Failed to generate QR code';
+                    waStatus = 'error';
+                    console.error('[WhatsApp] QR code generation error:', err);
+                }
+            }
+
+            if (connection === 'close') {
                 isWaConnected = false;
-                console.log('[WhatsApp] Generated new QR Code for Admin Panel');
-            } catch (err) {
-                console.error('[WhatsApp] QR code generation error:', err);
-            }
-        }
+                const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
+                const errMsg = lastDisconnect?.error?.message || `Disconnected (code: ${statusCode || 'unknown'})`;
+                const isLoggedOutOrBad =
+                    statusCode === DisconnectReason.loggedOut ||
+                    statusCode === DisconnectReason.badSession;
 
-        if (connection === 'close') {
-            isWaConnected = false;
-            const shouldReconnect = (lastDisconnect?.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut;
-            console.log('[WhatsApp] Connection closed due to', lastDisconnect?.error, ', reconnecting:', shouldReconnect);
-            
-            // Reconnect if not logged out
-            if (shouldReconnect) {
-                setTimeout(connectToWhatsApp, 5000);
-            } else {
-                console.log('[WhatsApp] Logged out. Scan QR again to reconnect.');
+                console.log('[WhatsApp] Connection closed due to', lastDisconnect?.error, ', statusCode:', statusCode);
+
+                if (isLoggedOutOrBad || consecutiveFailures >= 3) {
+                    console.log('[WhatsApp] Clearing stale auth and generating a fresh QR code...');
+                    waQrCode = null;
+                    waStatus = 'initializing';
+                    waLastError = isLoggedOutOrBad ? 'Session expired. Generating new QR...' : errMsg;
+                    consecutiveFailures = 0;
+                    try {
+                        await mongoose.model('WhatsAppAuth').deleteMany({});
+                    } catch (e) {
+                        console.error('[WhatsApp] Auth cleanup error:', e);
+                    }
+                    scheduleReconnect(2000);
+                } else {
+                    consecutiveFailures += 1;
+                    waStatus = 'reconnecting';
+                    waLastError = errMsg;
+                    scheduleReconnect(5000);
+                }
+            } else if (connection === 'open') {
+                console.log('[WhatsApp] Successfully Connected!');
+                isWaConnected = true;
                 waQrCode = null;
-                // Delete auth info to force new QR
-                mongoose.model('WhatsAppAuth').deleteMany({}).catch(console.error);
+                waStatus = 'connected';
+                waLastError = null;
+                consecutiveFailures = 0;
             }
-        } else if (connection === 'open') {
-            console.log('[WhatsApp] Successfully Connected!');
-            isWaConnected = true;
-            waQrCode = null;
-        }
-    });
+        });
 
-    // Handle incoming messages (auto-reply can go here)
-    waSocket.ev.on('messages.upsert', async (m: any) => {
-        if (m.type !== 'notify') return;
-        const msg = m.messages[0];
-        if (!msg.message || msg.key.fromMe) return;
+        // Handle incoming messages (auto-reply can go here)
+        sock.ev.on('messages.upsert', async (m: any) => {
+            if (m.type !== 'notify') return;
+            const msg = m.messages[0];
+            if (!msg.message || msg.key.fromMe) return;
 
-        console.log('[WhatsApp] Received msg from', msg.key.remoteJid, ':', msg.message.conversation || msg.message.extendedTextMessage?.text);
-        
-        // Optional: Simple auto-reply
-        // const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
-        // if (text.toLowerCase().includes('hello')) {
-        //     await waSocket.sendMessage(msg.key.remoteJid, { text: 'Hello from Rappani Store! How can we help you today?' });
-        // }
-    });
+            console.log('[WhatsApp] Received msg from', msg.key.remoteJid, ':', msg.message.conversation || msg.message.extendedTextMessage?.text);
+        });
+    } catch (err: any) {
+        waStatus = 'error';
+        waLastError = err?.message || 'Failed to initialize WhatsApp bot';
+        console.error('[WhatsApp] Initialization error:', err);
+        scheduleReconnect(5000);
+    } finally {
+        isConnecting = false;
+    }
 }
 
 // Helper function to send messages
