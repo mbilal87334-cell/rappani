@@ -1231,43 +1231,44 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         )
       : activeApiCats;
 
-    const map = new Map<string, any>();
+    const catByKey: Record<string, any> = {};
     for (const c of shopScopedCats) {
       const key = (c.name || '').trim().toLowerCase();
       if (!key || key === 'all') continue;
-      const existing = map.get(key);
+      const existing = catByKey[key];
       if (!existing) {
-        map.set(key, { ...c });
+        catByKey[key] = { ...c };
       } else {
-        map.set(key, {
+        catByKey[key] = {
           ...existing,
           image: existing.image || c.image,
           icon: existing.icon || c.icon,
           description: existing.description || c.description,
-        });
+        };
       }
     }
 
     for (const p of scopedProducts) {
       const rawName = (p.category || '').trim();
       const key = rawName.toLowerCase();
-      if (!key || key === 'all' || map.has(key)) continue;
-      map.set(key, {
+      if (!key || key === 'all' || catByKey[key]) continue;
+      catByKey[key] = {
         id: (p as any).categoryId || rawName,
         name: rawName,
         icon: '🏷️',
         image: '',
-      });
+      };
     }
 
-    if (map.size === 0 && !selectedShopId) {
+    const result = Object.values(catByKey);
+    if (result.length === 0 && !selectedShopId) {
       return [
         { id: 'Stationary', name: 'Stationary', icon: '📝', en: 'Stationery', ta: 'ஸ்டேஷனரி' },
         { id: 'Fancy', name: 'Fancy Items', icon: '🎀', en: 'Fancy Items', ta: 'ஃபேன்ஸி பொருட்கள்' }
       ];
     }
 
-    return Array.from(map.values());
+    return result;
   })();
 
   const categories = [
