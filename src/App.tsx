@@ -1,6 +1,6 @@
 import React, {  useState, useEffect, useRef, lazy, Suspense  } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
-import { BrowserRouter, Routes, Route, Link, useNavigate, Navigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useNavigate, Navigate, useParams, useLocation } from 'react-router-dom';
 import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock, Tag } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 const AdminApp = lazy(() => import('./admin/AdminApp'));
@@ -472,9 +472,22 @@ function getDistanceInKm(lat1: number, lon1: number, lat2: number, lon2: number)
   return R * c;
 }
 
+interface ViewSnapshot {
+  shopId: string | null;
+  tab: 'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account';
+  catPage: boolean;
+  cat: string;
+  productId: string | null;
+  productData?: Product | null;
+  zoomImg: string | null;
+  modal: 'auth' | 'address' | 'orders' | 'profile' | 'offers' | 'gpay' | 'map-checkout' | 'map-account' | null;
+}
+
 // --- Visitor Panel ---
 function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront }: { products: Product[], settings: Record<string, string>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void }) {
     const navigate = useNavigate();
+    const location = useLocation();
+    const initialViewFromLoc = (location.state as any)?.rappaniView as ViewSnapshot | undefined;
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem('rappani_cart');
@@ -519,9 +532,11 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [customerName, setCustomerName] = useState(() => localStorage.getItem('rappani_customer_name') || '');
   const [customerPhone, setCustomerPhone] = useState(() => localStorage.getItem('rappani_customer_phone') || '');
   const [isPhoneVerified, setIsPhoneVerified] = useState(() => localStorage.getItem('rappani_is_verified') === 'true');
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(() => initialViewFromLoc?.modal === 'auth');
   const [isCheckoutProcessing, setIsCheckoutProcessing] = useState(false);
-  const [showLocationMap, setShowLocationMap] = useState<'checkout' | 'account' | null>(null);
+  const [showLocationMap, setShowLocationMap] = useState<'checkout' | 'account' | null>(() =>
+    initialViewFromLoc?.modal === 'map-checkout' ? 'checkout' : initialViewFromLoc?.modal === 'map-account' ? 'account' : null
+  );
 
   const [isFirstOrder, setIsFirstOrder] = useState<boolean | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number, lon: number } | null>(null);
@@ -652,7 +667,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     setCustomerName('');
     setSavedAddresses([]);
     setOrders([]);
-    setCurrentTab('home');
+    openTab('home');
   };
 
   useEffect(() => {
@@ -690,9 +705,9 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     }
   };
 
-  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [isOrdersModalOpen, setIsOrdersModalOpen] = useState(false);
+  const [isAddressModalOpen, setIsAddressModalOpen] = useState(() => initialViewFromLoc?.modal === 'address');
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(() => initialViewFromLoc?.modal === 'profile');
+  const [isOrdersModalOpen, setIsOrdersModalOpen] = useState(() => initialViewFromLoc?.modal === 'orders');
   const [customerOrders, setCustomerOrders] = useState<any[]>([]);
 
   useEffect(() => {
@@ -716,7 +731,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [promoPopupOffer, setPromoPopupOffer] = useState<any | null>(null);
   const [showPromoToast, setShowPromoToast] = useState(false);
   const [promoToastOffer, setPromoToastOffer] = useState<any | null>(null);
-  const [isSpecialOffersOpen, setIsSpecialOffersOpen] = useState(false);
+  const [isSpecialOffersOpen, setIsSpecialOffersOpen] = useState(() => initialViewFromLoc?.modal === 'offers');
   const [promoTick, setPromoTick] = useState(Date.now());
 
   // Real-time ticking for live countdown timers
@@ -843,8 +858,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     }
 
     setShowPromoPopup(false);
-    setIsSpecialOffersOpen(false);
-    setCurrentTab('cart');
+    openTab('cart');
 
     // Automatically try to apply the coupon in checkout
     setCouponError('');
@@ -964,30 +978,16 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     localStorage.setItem('rappani_is_verified', String(isPhoneVerified));
   }, [isPhoneVerified]);
 
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(() => initialViewFromLoc?.productData || null);
+  const [fullScreenImage, setFullScreenImage] = useState<string | null>(() => initialViewFromLoc?.zoomImg || null);
   const [reviewName, setReviewName] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [currentTab, setCurrentTab] = useState<'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account'>(
-    () => initialShopId ? 'home' : ((localStorage.getItem('rappani_current_tab') as any) || 'home')
+    () => initialViewFromLoc?.tab || 'home'
   );
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(initialShopId || null);
-  useEffect(() => {
-    if (initialShopId) {
-      setSelectedShopId(initialShopId);
-      setSelectedCategory('All');
-      setShowCategoryProductsPage(false);
-      setCurrentTab('home');
-    }
-  }, [initialShopId]);
-  
-  useEffect(() => {
-    if (!initialShopId) {
-      localStorage.setItem('rappani_current_tab', currentTab);
-    }
-  }, [currentTab, initialShopId]);
+  const [selectedShopId, setSelectedShopId] = useState<string | null>(() => initialViewFromLoc?.shopId ?? initialShopId ?? null);
 
   const lastRefreshRef = useRef<number>(0);
   useEffect(() => {
@@ -1006,15 +1006,15 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [lang, setLang] = useState<'en' | 'ta'>('en');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [showCategoryProductsPage, setShowCategoryProductsPage] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState(() => initialViewFromLoc?.cat || 'All');
+  const [showCategoryProductsPage, setShowCategoryProductsPage] = useState(() => Boolean(initialViewFromLoc?.catPage));
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [isOtpSent, setIsOtpSent] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [showGPayConfirm, setShowGPayConfirm] = useState(false);
+  const [showGPayConfirm, setShowGPayConfirm] = useState(() => initialViewFromLoc?.modal === 'gpay');
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
   const [utrNumber, setUtrNumber] = useState('');
   const [mockOtp, setMockOtp] = useState<string | null>(null);
@@ -1292,18 +1292,160 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       )
     : displayCategories;
 
-  const openCategoriesList = () => {
-    setShowCategoryProductsPage(false);
+  useEffect(() => {
+    const locState = location.state as any;
+    const view = locState?.rappaniView as ViewSnapshot | undefined;
+    if (!view) {
+      const initialView: ViewSnapshot = {
+        shopId: initialShopId || null,
+        tab: 'home',
+        catPage: false,
+        cat: 'All',
+        productId: null,
+        productData: null,
+        zoomImg: null,
+        modal: null,
+      };
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: { ...(locState || {}), rappaniIdx: locState?.rappaniIdx ?? 0, rappaniView: initialView }
+      });
+      return;
+    }
+
+    setSelectedShopId(view.shopId ?? initialShopId ?? null);
+    setCurrentTab(view.tab || 'home');
+    setShowCategoryProductsPage(Boolean(view.catPage));
+    setSelectedCategory(view.cat || 'All');
+    setSelectedProduct(view.productId ? (products.find(p => p.id === view.productId) || view.productData || null) : null);
+    setFullScreenImage(view.zoomImg || null);
+    setIsAuthModalOpen(view.modal === 'auth');
+    setIsAddressModalOpen(view.modal === 'address');
+    setIsOrdersModalOpen(view.modal === 'orders');
+    setIsProfileModalOpen(view.modal === 'profile');
+    setIsSpecialOffersOpen(view.modal === 'offers');
+    setShowGPayConfirm(view.modal === 'gpay');
+    setShowLocationMap(view.modal === 'map-checkout' ? 'checkout' : view.modal === 'map-account' ? 'account' : null);
+    setIsMenuOpen(false);
+  }, [location.key]);
+
+  const getCurrentViewSnapshot = (): ViewSnapshot => ({
+    shopId: selectedShopId || null,
+    tab: currentTab,
+    catPage: showCategoryProductsPage,
+    cat: selectedCategory,
+    productId: selectedProduct?.id || null,
+    productData: selectedProduct || null,
+    zoomImg: fullScreenImage || null,
+    modal: showLocationMap === 'checkout' ? 'map-checkout'
+      : showLocationMap === 'account' ? 'map-account'
+      : showGPayConfirm ? 'gpay'
+      : isAddressModalOpen ? 'address'
+      : isOrdersModalOpen ? 'orders'
+      : isProfileModalOpen ? 'profile'
+      : isSpecialOffersOpen ? 'offers'
+      : isAuthModalOpen ? 'auth'
+      : null,
+  });
+
+  const pushView = (patch: Partial<ViewSnapshot>, targetPath?: string) => {
+    const current = getCurrentViewSnapshot();
+    const next: ViewSnapshot = { ...current, ...patch };
+    const targetFullUrl = targetPath || (location.pathname + location.search);
+    const currentFullUrl = location.pathname + location.search;
+    if (
+      targetFullUrl === currentFullUrl &&
+      current.shopId === next.shopId &&
+      current.tab === next.tab &&
+      current.catPage === next.catPage &&
+      current.cat === next.cat &&
+      current.productId === next.productId &&
+      current.zoomImg === next.zoomImg &&
+      current.modal === next.modal
+    ) {
+      return;
+    }
+    const nextIdx = ((location.state as any)?.rappaniIdx ?? 0) + 1;
+    navigate(targetFullUrl, {
+      state: {
+        rappaniIdx: nextIdx,
+        rappaniView: next,
+        prevViewSummary: { tab: current.tab, catPage: current.catPage, shopId: current.shopId }
+      }
+    });
+  };
+
+  const goBackOneStep = (fallback: () => void) => {
+    if (((location.state as any)?.rappaniIdx ?? 0) > 0) {
+      navigate(-1);
+    } else {
+      fallback();
+    }
+  };
+
+  const openTab = (tab: ViewSnapshot['tab'], clearSearch = false) => {
+    if (clearSearch) setSearchQuery('');
+    pushView({
+      tab,
+      catPage: false,
+      productId: null,
+      productData: null,
+      zoomImg: null,
+      modal: null,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openShopPage = (shopId: string) => {
     setSearchQuery('');
-    setCurrentTab('products');
+    pushView(
+      {
+        shopId,
+        tab: 'home',
+        catPage: false,
+        cat: 'All',
+        productId: null,
+        productData: null,
+        zoomImg: null,
+        modal: null,
+      },
+      `/store/${shopId}`
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openProductDetails = (product: Product) => {
+    pushView({ productId: product.id, productData: product, zoomImg: null });
+  };
+
+  const openModal = (modal: NonNullable<ViewSnapshot['modal']>) => {
+    pushView({ modal });
+  };
+
+  const openCategoriesList = () => {
+    setSearchQuery('');
+    pushView({
+      tab: 'products',
+      catPage: false,
+      productId: null,
+      productData: null,
+      zoomImg: null,
+      modal: null,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openCategoryProducts = (catName: string) => {
-    setSelectedCategory(catName);
     setSearchQuery('');
-    setShowCategoryProductsPage(true);
-    setCurrentTab('products');
+    pushView({
+      tab: 'products',
+      catPage: true,
+      cat: catName,
+      productId: null,
+      productData: null,
+      zoomImg: null,
+      modal: null,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1376,7 +1518,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     const qty = cartItem ? cartItem.quantity : 0;
     return (
       <div key={product.id} className="bg-white p-2.5 rounded-xl shadow-sm border border-neutral-200/80 hover:border-gold-400 hover:shadow-md transition-all flex flex-col relative">
-        <div className="cursor-pointer group" onClick={() => setSelectedProduct(product)}>
+        <div className="cursor-pointer group" onClick={() => openProductDetails(product)}>
           <div className="w-full aspect-square bg-white mb-2 overflow-hidden flex items-center justify-center relative p-2 rounded-lg">
             <img src={getPremiumImageUrl(product.image) || "https://placehold.co/400x400?text=No+Image"} alt={product.name} className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300" />
             {product.originalPrice && product.originalPrice > product.price && (
@@ -1620,7 +1762,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     if (!isPhoneVerified && !customerToken) {
       toast.error("Please login or verify your mobile number first!");
       setCheckoutError(t.unverifiedPhoneError);
-      setIsAuthModalOpen(true);
+      openModal('auth');
       return;
     }
 
@@ -1676,7 +1818,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     }
     if (!isPhoneVerified && !customerToken) {
       toast.error("Please login or verify your mobile number first!");
-      setIsAuthModalOpen(true);
+      openModal('auth');
       return;
     }
     if (deliveryMethod === 'home') {
@@ -1891,7 +2033,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       console.log('Clipboard copy failed');
     }
 
-    setShowGPayConfirm(true);
+    openModal('gpay');
   };
 
   const handleGPayConfirm = async () => {
@@ -1909,7 +2051,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     try {
       const success = await processCheckoutAndClearCart(`GPay Order`);
       if (success) {
-        setShowGPayConfirm(false);
+        goBackOneStep(() => setShowGPayConfirm(false));
         setUtrNumber('');
       }
     } finally {
@@ -1960,10 +2102,10 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             const shop = publicShops.find(s => s.id === selectedShopId);
             return (
               <div className="flex items-center gap-3 w-full">
-                <button onClick={() => { setSelectedShopId(null); setCurrentTab('home'); navigate('/'); }} className="p-2 -ml-2 rounded-full hover:bg-white/10 text-white transition-colors shrink-0">
+                <button onClick={() => goBackOneStep(() => { setSelectedShopId(null); setCurrentTab('home'); navigate('/'); })} className="p-2 -ml-2 rounded-full hover:bg-white/10 text-white transition-colors shrink-0">
                    <ArrowLeft className="w-6 h-6" />
                 </button>
-                <div className="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onClick={() => setCurrentTab('home')}>
+                <div className="flex items-center gap-3 flex-1 overflow-hidden cursor-pointer" onClick={() => openTab('home')}>
                   <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shrink-0 overflow-hidden p-1">
                     {shop?.logo ? (
                       <img src={getPremiumImageUrl(shop.logo)} alt={shop.name} className="w-full h-full object-contain" />
@@ -1985,9 +2127,8 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           })() : (
              <div 
                onClick={() => {
-                 setCurrentTab('home');
                  setSelectedCategory('All');
-                 setSearchQuery('');
+                 openTab('home', true);
                }}
                className="flex items-center gap-3 cursor-pointer select-none active:scale-95 transition-all"
              >
@@ -2004,10 +2145,10 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           )}
           {!selectedShopId && (
             <div className="flex items-center gap-4 shrink-0">
-              <div onClick={() => setCurrentTab('account')} className="flex items-center gap-1 cursor-pointer font-medium text-sm">
+              <div onClick={() => openTab('account')} className="flex items-center gap-1 cursor-pointer font-medium text-sm">
                 Login
               </div>
-              <div onClick={() => setCurrentTab('cart')} className="relative cursor-pointer md:hidden">
+              <div onClick={() => openTab('cart')} className="relative cursor-pointer md:hidden">
                 <ShoppingCart className="w-6 h-6 text-white" />
                 {cartItemsCount > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-yellow-500 text-black text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-white">
@@ -2019,7 +2160,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           )}
           {selectedShopId && (
              <div className="flex items-center gap-3 shrink-0">
-              <div onClick={() => setCurrentTab('cart')} className="relative cursor-pointer md:hidden">
+              <div onClick={() => openTab('cart')} className="relative cursor-pointer md:hidden">
                 <ShoppingCart className="w-6 h-6 text-white" />
                 {cartItemsCount > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-yellow-500 text-black text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-white">
@@ -2128,7 +2269,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                      {publicShops.map((shop, idx) => (
                         <div 
                           key={idx} 
-                          onClick={() => { setSelectedShopId(shop.id); setCurrentTab('home'); navigate(`/store/${shop.id}`); }}
+                          onClick={() => openShopPage(shop.id)}
                           className="bg-white rounded-xl shadow-sm border border-neutral-200 overflow-hidden cursor-pointer hover:border-gold-500 hover:shadow-md transition-all group"
                         >
                           <div className="h-32 w-full bg-neutral-100 relative overflow-hidden">
@@ -2198,7 +2339,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                        <Store className="w-16 h-16 text-neutral-300 mb-4" />
                        <h2 className="text-xl font-black text-primary mb-2">Shop Not Found</h2>
                        <p className="text-sm text-neutral-500 mb-6">The shop you are looking for does not exist or is currently unavailable.</p>
-                       <button onClick={() => { setSelectedShopId(null); setCurrentTab('home'); navigate('/'); }} className="premium-button px-6 py-2 rounded-xl text-sm font-bold">
+                       <button onClick={() => goBackOneStep(() => { setSelectedShopId(null); setCurrentTab('home'); navigate('/'); })} className="premium-button px-6 py-2 rounded-xl text-sm font-bold">
                          Browse All Shops
                        </button>
                      </div>
@@ -2319,7 +2460,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                       >
                          <div className="flex w-full h-full transition-transform duration-500 ease-in-out" style={{ transform: `translateX(-${currentSlide * 100}%)` }}>
                             {shopSlideProducts.map((product, idx) => (
-                              <div key={idx} className="w-full h-full flex-shrink-0 relative bg-gradient-to-r from-violet-50 to-indigo-50 flex items-center p-4 cursor-pointer" onClick={() => { setSelectedProduct(product); }}>
+                              <div key={idx} className="w-full h-full flex-shrink-0 relative bg-gradient-to-r from-violet-50 to-indigo-50 flex items-center p-4 cursor-pointer" onClick={() => openProductDetails(product)}>
                                  <div className="w-1/2 z-10 pl-2">
                                    <span className="text-[10px] font-bold uppercase tracking-wider bg-red-500 text-white px-2 py-1 rounded inline-block mb-2 shadow-sm">Popular</span>
                                    <h2 className="text-lg font-bold leading-tight mb-2 text-primary line-clamp-2">{product.name}</h2>
@@ -2364,7 +2505,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 {publicShops.map((shop, idx) => (
                   <div 
                     key={idx} 
-                    onClick={() => { setSelectedShopId(shop.id); setCurrentTab('home'); navigate(`/store/${shop.id}`); }}
+                    onClick={() => openShopPage(shop.id)}
                     className="bg-white rounded-2xl shadow-sm border border-neutral-200 p-4 flex flex-col items-center justify-center gap-3 cursor-pointer hover:border-gold-500 hover:shadow-md transition-all group"
                   >
                     <div className="w-16 h-16 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform">
@@ -2455,7 +2596,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
-                  onClick={openCategoriesList}
+                  onClick={() => {
+                    const prev = (location.state as any)?.prevViewSummary;
+                    if (((location.state as any)?.rappaniIdx ?? 0) > 0 && prev?.tab === 'products' && !prev?.catPage) {
+                      navigate(-1);
+                    } else {
+                      openCategoriesList();
+                    }
+                  }}
                   className="p-2 rounded-xl bg-neutral-100 hover:bg-gold-50 text-primary hover:text-gold-600 transition-colors shrink-0 flex items-center gap-1 text-xs font-bold"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -2523,7 +2671,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   </div>
                   <h3 className="font-bold text-xl text-primary mb-2">Your cart is empty</h3>
                   <p className="text-sm text-neutral-500 mb-6">Looks like you haven't added anything to your cart yet.</p>
-                  <button onClick={() => setCurrentTab('home')} className="bg-primary hover:bg-[#6D28D9] text-white px-8 py-3 rounded-full font-bold shadow-md transition-colors">Start Shopping</button>
+                  <button onClick={() => openTab('home')} className="bg-primary hover:bg-[#6D28D9] text-white px-8 py-3 rounded-full font-bold shadow-md transition-colors">Start Shopping</button>
                </div>
              ) : (
                <>
@@ -2614,7 +2762,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                        </div>
                        <h3 className="font-black text-xl text-primary mb-2">Login to Checkout</h3>
                        <p className="text-sm text-neutral-500 mb-6">Please login or register with your mobile number to securely place your order.</p>
-                       <button onClick={() => setIsAuthModalOpen(true)} className="premium-button px-8 py-3 rounded-full font-bold shadow-md">
+                       <button onClick={() => openModal('auth')} className="premium-button px-8 py-3 rounded-full font-bold shadow-md">
                          Login / Register
                        </button>
                     </div>
@@ -2691,14 +2839,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                                 <MapPin className="w-3.5 h-3.5" /> {isFetchingLocationCheckout ? "Fetching..." : "Pin your location"}
                               </button>
                               <button 
-                                onClick={() => setShowLocationMap('checkout')}
+                                onClick={() => openModal('map-checkout')}
                                 className="text-xs font-bold bg-white text-neutral-700 border border-neutral-300 px-3 py-2 rounded-lg flex items-center gap-1 hover:bg-neutral-100 transition-colors shadow-sm"
                               >
                                 <Navigation className="w-3.5 h-3.5" /> Allow live location
                               </button>
                            </div>
                          </div>
-                         <div className="h-32 bg-gray-200 rounded-lg overflow-hidden relative cursor-pointer" onClick={() => setShowLocationMap('checkout')}>
+                         <div className="h-32 bg-gray-200 rounded-lg overflow-hidden relative cursor-pointer" onClick={() => openModal('map-checkout')}>
                            <div className="absolute inset-0 bg-map-pattern opacity-50"></div>
                            <div className="absolute inset-0 flex items-center justify-center flex-col px-3">
                              {checkoutAddressFields.mapsLink || deliveryAddress ? (
@@ -2850,7 +2998,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                                 <div className="space-y-2 mt-2">
                                    <div className="flex justify-between items-center">
                                      <p className="text-xs font-bold text-neutral-500 uppercase tracking-wider">Select Saved Address</p>
-                                     <button onClick={() => setIsAddressModalOpen(true)} className="text-xs font-bold text-gold-600 hover:underline">Manage</button>
+                                     <button onClick={() => openModal('address')} className="text-xs font-bold text-gold-600 hover:underline">Manage</button>
                                    </div>
                                    <div className="flex gap-2 overflow-x-auto pb-2 snap-x hide-scrollbar">
                                       {savedAddresses.map((addr, idx) => {
@@ -2937,13 +3085,13 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   </div>
                   <h2 className="text-xl font-black text-primary mb-2">Welcome to Rappani</h2>
                   <p className="text-sm text-neutral-500 mb-6 px-4">Login or register to track your orders, save addresses, and more.</p>
-                  <button onClick={() => setIsAuthModalOpen(true)} className="premium-button px-8 py-3 rounded-full font-bold shadow-md w-full max-w-xs">
+                  <button onClick={() => openModal('auth')} className="premium-button px-8 py-3 rounded-full font-bold shadow-md w-full max-w-xs">
                     Login / Register
                   </button>
                </div>
              ) : (
                <div 
-                  onClick={() => setIsProfileModalOpen(true)}
+                  onClick={() => openModal('profile')}
                   className="bg-white p-6 rounded-2xl shadow-sm border border-neutral-300/50 flex flex-col items-center justify-center relative hover:bg-gold-5 cursor-pointer transition-colors"
                >
                   <div className="absolute top-4 right-4 bg-gold-50 text-gold-600 p-2 rounded-full">
@@ -2958,7 +3106,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
              )}
 
              <div className="premium-card overflow-hidden">
-                <div className="p-4 border-b border-gray-50 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors" onClick={() => setIsOrdersModalOpen(true)}>
+                <div className="p-4 border-b border-gray-50 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors" onClick={() => openModal('orders')}>
                    <div className="w-10 h-10 bg-gold-500/10 text-gold-500 rounded-full flex items-center justify-center shrink-0"><Package className="w-5 h-5" /></div>
                    <div className="flex-1">
                      <h4 className="font-bold text-primary">My Orders</h4>
@@ -2966,7 +3114,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                    </div>
                    <ChevronRight className="w-5 h-5 text-neutral-300" />
                 </div>
-                <div className="p-4 border-b border-gray-50 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors" onClick={() => setIsAddressModalOpen(true)}>
+                <div className="p-4 border-b border-gray-50 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors" onClick={() => openModal('address')}>
                    <div className="w-10 h-10 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center shrink-0"><MapPin className="w-5 h-5" /></div>
                    <div className="flex-1">
                      <h4 className="font-bold text-primary">Delivery Address</h4>
@@ -2975,7 +3123,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                    <ChevronRight className="w-5 h-5 text-neutral-300" />
                 </div>
                 {customerToken && (
-                  <div className="p-4 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors border-t border-gray-50" onClick={() => setIsSpecialOffersOpen(true)}>
+                  <div className="p-4 flex items-center gap-4 hover:bg-gold-50 cursor-pointer transition-colors border-t border-gray-50" onClick={() => openModal('offers')}>
                      <div className="w-10 h-10 bg-yellow-50 text-yellow-600 rounded-full flex items-center justify-center shrink-0"><Gift className="w-5 h-5" /></div>
                      <div className="flex-1">
                        <h4 className="font-bold text-primary">Special Offers & Deals</h4>
@@ -3081,7 +3229,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
              {isProfileModalOpen && (
                 <div className="fixed inset-0 z-[100] flex flex-col bg-neutral-100">
                   <div className="bg-white border-b border-neutral-300 px-4 py-3 flex items-center gap-3 shadow-sm pt-safe">
-                    <button onClick={() => setIsProfileModalOpen(false)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+                    <button onClick={() => goBackOneStep(() => setIsProfileModalOpen(false))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
                       <ChevronRight className="w-6 h-6 text-primary rotate-180" />
                     </button>
                     <h2 className="font-black text-xl text-primary">Edit Profile</h2>
@@ -3117,7 +3265,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                       </div>
                       
                       <button 
-                        onClick={() => setIsProfileModalOpen(false)}
+                        onClick={() => goBackOneStep(() => setIsProfileModalOpen(false))}
                         disabled={customerPhone.length !== 10}
                         className="w-full premium-button rounded-xl py-3 mt-4 font-bold disabled:opacity-50 disabled:bg-gray-400 flex items-center justify-center gap-2 transition-colors"
                       >
@@ -3145,7 +3293,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           >
             {/* Header */}
             <div className="bg-white px-4 py-3 flex items-center justify-between shadow-sm sticky top-0 z-10 pt-safe">
-               <button onClick={() => setSelectedProduct(null)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+               <button onClick={() => goBackOneStep(() => setSelectedProduct(null))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
                  <ChevronRight className="w-6 h-6 text-primary rotate-180" />
                </button>
                <h2 className="font-bold text-lg line-clamp-1">{selectedProduct.name}</h2>
@@ -3167,7 +3315,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     src={selectedProduct.image} 
                     alt={selectedProduct.name} 
                     className="object-contain w-full h-full mix-blend-multiply cursor-pointer hover:scale-105 transition-transform" 
-                    onClick={() => setFullScreenImage(selectedProduct.image)} 
+                    onClick={() => pushView({ zoomImg: selectedProduct.image })} 
                  />
                </div>
                
@@ -3261,8 +3409,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                <button 
                  onClick={() => {
                    addToCart(selectedProduct);
-                   setSelectedProduct(null);
-                   setCurrentTab('cart');
+                   openTab('cart');
                  }}
                  className="flex-1 bg-white border-2 border-neutral-300 text-primary py-3.5 rounded-xl font-bold text-base flex items-center justify-center gap-2"
                >
@@ -3271,8 +3418,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                <button 
                  onClick={() => {
                    addToCart(selectedProduct);
-                   setSelectedProduct(null);
-                   setCurrentTab('cart');
+                   openTab('cart');
                  }}
                  className="flex-1 bg-amber-500 hover:bg-amber-600 text-white py-3.5 rounded-xl font-bold text-base flex items-center justify-center gap-2 shadow-sm"
                >
@@ -3290,20 +3436,21 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
             className="fixed inset-0 z-[300] bg-black/95 flex flex-col items-center justify-center p-4 backdrop-blur-sm"
-            onClick={() => setFullScreenImage(null)}
+            onClick={() => goBackOneStep(() => setFullScreenImage(null))}
           >
             <button 
-              onClick={(e) => { e.stopPropagation(); setFullScreenImage(null); }} 
+              onClick={(e) => { e.stopPropagation(); goBackOneStep(() => setFullScreenImage(null)); }} 
               className="absolute top-4 right-4 p-2 bg-white/10 rounded-full text-white hover:bg-white/20 transition-colors z-10"
             >
               <X className="w-6 h-6" />
             </button>
             <motion.img 
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 0.92, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              transition={{ type: "spring", damping: 20 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ duration: 0.18 }}
               src={fullScreenImage} 
               alt="Fullscreen Product" 
               className="w-full max-h-[85vh] object-contain cursor-zoom-out"
@@ -3320,7 +3467,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
       {/* Bottom Navigation Bar */}
       <nav className="fixed bottom-0 left-0 right-0 mx-auto w-full max-w-md md:max-w-6xl bg-white border-t border-neutral-300 pb-safe pt-2 px-6 flex justify-between items-center z-50 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] h-16">
-         <button onClick={() => setCurrentTab('home')} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'home' ? 'text-gold-500' : 'text-neutral-400'}`}>
+         <button onClick={() => openTab('home')} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'home' ? 'text-gold-500' : 'text-neutral-400'}`}>
            <Home className={`w-6 h-6 ${currentTab === 'home' ? 'fill-violet-100' : ''}`} />
            <span className="text-[10px] font-bold">Home</span>
          </button>
@@ -3328,7 +3475,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
            <LayoutGrid className={`w-6 h-6 ${currentTab === 'products' ? 'fill-violet-100' : ''}`} />
            <span className="text-[10px] font-bold">Categories</span>
          </button>
-         <button onClick={() => setCurrentTab('cart')} className={`relative flex flex-col items-center gap-1 w-16 ${currentTab === 'cart' ? 'text-gold-500' : 'text-neutral-400'}`}>
+         <button onClick={() => openTab('cart')} className={`relative flex flex-col items-center gap-1 w-16 ${currentTab === 'cart' ? 'text-gold-500' : 'text-neutral-400'}`}>
            <div className="relative">
              <ShoppingCart className={`w-6 h-6 ${currentTab === 'cart' ? 'fill-violet-100' : ''}`} />
              {cartItemsCount > 0 && (
@@ -3340,7 +3487,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
            <span className="text-[10px] font-bold">Cart</span>
          </button>
          
-         <button onClick={() => setCurrentTab('account')} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'account' ? 'text-gold-500' : 'text-neutral-400'}`}>
+         <button onClick={() => openTab('account')} className={`flex flex-col items-center gap-1 w-16 ${currentTab === 'account' ? 'text-gold-500' : 'text-neutral-400'}`}>
            <User className={`w-6 h-6 ${currentTab === 'account' ? 'fill-violet-100' : ''}`} />
            <span className="text-[10px] font-bold">Account</span>
          </button>
@@ -3499,7 +3646,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         {isSpecialOffersOpen && (
           <div className="fixed inset-0 z-[120] flex flex-col bg-neutral-100">
             <div className="bg-white border-b border-neutral-300 px-4 py-3 flex items-center gap-3 shadow-sm pt-safe">
-              <button onClick={() => setIsSpecialOffersOpen(false)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+              <button onClick={() => goBackOneStep(() => setIsSpecialOffersOpen(false))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
                 <ChevronRight className="w-6 h-6 text-primary rotate-180" />
               </button>
               <h2 className="font-black text-xl text-primary flex items-center gap-2">
@@ -3576,7 +3723,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       {isAuthModalOpen && (
         <div className="fixed inset-0 z-[100] flex flex-col bg-neutral-100">
           <div className="bg-white border-b border-neutral-300 px-4 py-3 flex items-center gap-3 shadow-sm pt-safe">
-            <button onClick={() => setIsAuthModalOpen(false)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+            <button onClick={() => goBackOneStep(() => setIsAuthModalOpen(false))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
               <ChevronRight className="w-6 h-6 text-primary rotate-180" />
             </button>
             <h2 className="font-black text-xl text-primary">Login / Register</h2>
@@ -3616,7 +3763,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                      <button onClick={async (e) => {
                        await handleVerifyOtp(e);
                        if (localStorage.getItem('rappani_customer_token')) {
-                          setIsAuthModalOpen(false);
+                          goBackOneStep(() => setIsAuthModalOpen(false));
                        }
                      }} disabled={isVerifyingOtp} className="w-full premium-button py-3.5 rounded-xl font-bold shadow-md shadow-gold-500/20">{isVerifyingOtp ? 'Verifying...' : 'Verify & Login'}</button>
                    </div>
@@ -3633,7 +3780,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       {isAddressModalOpen && (
         <div className="fixed inset-0 z-[100] flex flex-col bg-neutral-100">
           <div className="bg-white border-b border-neutral-300 px-4 py-3 flex items-center gap-3 shadow-sm pt-safe">
-            <button onClick={() => setIsAddressModalOpen(false)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+            <button onClick={() => goBackOneStep(() => setIsAddressModalOpen(false))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
               <ChevronRight className="w-6 h-6 text-primary rotate-180" />
             </button>
             <h2 className="font-black text-xl text-primary">Saved Addresses</h2>
@@ -3648,7 +3795,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       {isOrdersModalOpen && (
         <div className="fixed inset-0 z-[100] flex flex-col bg-neutral-100">
           <div className="bg-white border-b border-neutral-300 px-4 py-3 flex items-center gap-3 shadow-sm pt-safe">
-            <button onClick={() => setIsOrdersModalOpen(false)} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
+            <button onClick={() => goBackOneStep(() => setIsOrdersModalOpen(false))} className="p-2 -ml-2 rounded-full hover:bg-gold-50">
               <ChevronRight className="w-6 h-6 text-primary rotate-180" />
             </button>
             <h2 className="font-black text-xl text-primary">My Orders</h2>
@@ -3715,26 +3862,26 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
       {showLocationMap === 'checkout' && (
         <LocationMap 
-          onCancel={() => setShowLocationMap(null)}
+          onCancel={() => goBackOneStep(() => setShowLocationMap(null))}
           onConfirm={(address, lat, lng) => {
             setDeliveryAddress(address);
             if (lat && lng) {
               setCheckoutAddressFields(prev => ({...prev, mapsLink: `https://maps.google.com/?q=${lat},${lng}`}));
             }
-            setShowLocationMap(null);
+            goBackOneStep(() => setShowLocationMap(null));
           }}
         />
       )}
       {showLocationMap === 'account' && (
         <LocationMap 
-          onCancel={() => setShowLocationMap(null)}
+          onCancel={() => goBackOneStep(() => setShowLocationMap(null))}
           onConfirm={(address, lat, lng) => {
             let finalAddress = address;
             if (lat && lng) {
               finalAddress += `\nMaps Link: https://maps.google.com/?q=${lat},${lng}`;
             }
             setNewSavedAddress(finalAddress);
-            setShowLocationMap(null);
+            goBackOneStep(() => setShowLocationMap(null));
           }}
         />
       )}
@@ -3783,7 +3930,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                    className="w-full bg-gold-50 border border-neutral-300 rounded-xl py-3 px-4 focus:outline-none focus:ring-2 focus:ring-gold-500"
                />
                <div className="flex gap-3 pt-2">
-                  <button onClick={() => setShowGPayConfirm(false)} className="flex-1 py-3 font-bold text-neutral-500 bg-neutral-100 rounded-xl">Cancel</button>
+                  <button onClick={() => goBackOneStep(() => setShowGPayConfirm(false))} className="flex-1 py-3 font-bold text-neutral-500 bg-neutral-100 rounded-xl">Cancel</button>
                   <button onClick={handleGPayConfirm} className="flex-1 py-3 font-bold text-white bg-primary rounded-xl shadow-md">Confirm</button>
                </div>
             </div>
@@ -3812,7 +3959,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             <button 
               onClick={() => {
                 setOrderSuccessModal(null);
-                setCurrentTab('account'); // Navigate to account tab to see the order
+                openTab('account'); // Navigate to account tab to see the order
               }}
               className="w-full bg-blue-600 text-white font-bold py-3.5 rounded-xl shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-colors"
             >
