@@ -1572,27 +1572,41 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     );
   };
 
+  const isSearching = searchQuery.trim().length > 0;
+
   const renderHomeProductsSection = (title: string, isShopHome = false) => {
     const visibleHomeProducts = homeFilteredProducts.slice(0, homeVisibleCount);
     const hasMoreToShow = homeFilteredProducts.length > homeVisibleCount;
     return (
-      <div className={`bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 ${isShopHome ? 'mt-4' : ''}`}>
+      <div className={`bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 ${isShopHome && !isSearching ? 'mt-4' : ''}`}>
         <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
-            <h2 className="text-base sm:text-xl font-black text-primary flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-gold-500" />
-              {title}
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl font-black text-primary flex items-center gap-2 truncate">
+              <ShoppingBag className="w-5 h-5 text-gold-500 shrink-0" />
+              <span className="truncate">{title}</span>
             </h2>
             <p className="text-xs text-neutral-500 mt-0.5">
-              Showing {visibleHomeProducts.length} of {homeFilteredProducts.length} {homeFilteredProducts.length === 1 ? 'Product' : 'Products'}
+              {isSearching
+                ? `${homeFilteredProducts.length} ${homeFilteredProducts.length === 1 ? 'Product' : 'Products'} found`
+                : `Showing ${visibleHomeProducts.length} of ${homeFilteredProducts.length} ${homeFilteredProducts.length === 1 ? 'Product' : 'Products'}`}
             </p>
           </div>
-          <button
-            onClick={openCategoriesList}
-            className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
-          >
-            {lang === 'ta' ? 'பிரிவுகள்' : (isShopHome ? 'Categories' : 'All Categories')}
-          </button>
+          {isSearching ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-xs font-bold text-neutral-600 hover:text-primary bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-full transition-colors shrink-0"
+            >
+              Clear
+            </button>
+          ) : (
+            <button
+              onClick={openCategoriesList}
+              className="text-xs font-bold text-gold-600 hover:text-gold-700 bg-gold-50 px-3 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0"
+            >
+              {lang === 'ta' ? 'பிரிவுகள்' : (isShopHome ? 'Categories' : 'All Categories')}
+            </button>
+          )}
         </div>
 
         {homeFilteredProducts.length === 0 ? (
@@ -2180,24 +2194,34 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 type="text" 
                 placeholder={
                   currentTab === 'products' && !showCategoryProductsPage
-                    ? "Search categories..."
+                    ? "Search for Products..."
                     : currentTab === 'products' && showCategoryProductsPage
                       ? `Search in ${selectedCategory === 'All' ? 'All Products' : getCategoryName(selectedCategory)}...`
                       : selectedShopId
                         ? "Search in this shop..."
                         : "Search for Products, Brands and More"
                 }
-                className="w-full bg-white text-primary border-0 rounded-sm py-2.5 pl-10 pr-4 focus:outline-none shadow-inner text-sm"
+                className="w-full bg-white text-primary border-0 rounded-sm py-2.5 pl-10 pr-10 focus:outline-none shadow-inner text-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
+              {isSearching && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-neutral-400 hover:text-primary hover:bg-neutral-100 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         )}
       </header>
 
       {/* Classic Premium Limited Time Offer Banner */}
-      {activeOffers.length > 0 && (
+      {activeOffers.length > 0 && !isSearching && (
         <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-slate-100 py-2.5 px-4 sm:px-6 border-y border-amber-500/30 shadow-lg relative z-[45] transition-all">
           <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-xs">
             {/* Left Section: Title & Badge */}
@@ -2256,16 +2280,17 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         {currentTab === 'home' && (
           <div className="space-y-4 -mx-4 px-4 pb-4">
             {!selectedShopId ? (
-              // MARKETPLACE HOME - ALL SHOPS
-              <div className="space-y-6 pt-4">
-                <div className="bg-white rounded-2xl shadow-sm p-5 border border-neutral-100">
-                   <h2 className="text-xl font-black text-primary mb-2 flex items-center gap-2">
-                     <Store className="w-6 h-6 text-gold-500" />
-                     Available Shops
-                   </h2>
-                   <p className="text-sm text-neutral-500 mb-6">Select a shop to explore their products and offers.</p>
-                   
-                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              // MARKETPLACE HOME - ALL SHOPS & ALL PRODUCTS
+              <div className={`space-y-6 ${isSearching ? 'pt-1' : 'pt-4'}`}>
+                {!isSearching && (
+                  <div className="bg-white rounded-2xl shadow-sm p-5 border border-neutral-100">
+                     <h2 className="text-xl font-black text-primary mb-2 flex items-center gap-2">
+                       <Store className="w-6 h-6 text-gold-500" />
+                       Available Shops
+                     </h2>
+                     <p className="text-sm text-neutral-500 mb-6">Select a shop to explore their products and offers.</p>
+                     
+                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                      {publicShops.map((shop, idx) => (
                         <div 
                           key={idx} 
@@ -2314,10 +2339,16 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                         </div>
                      ))}
                    </div>
-                </div>
+                  </div>
+                )}
 
-                {/* All Products on Home Page */}
-                {renderHomeProductsSection(lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products', false)}
+                {/* All Products on Home Page (or Search Results when searching) */}
+                {renderHomeProductsSection(
+                  isSearching
+                    ? `Search Results for "${searchQuery.trim()}"`
+                    : (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products'),
+                  false
+                )}
               </div>
             ) : (
               // INDIVIDUAL SHOP HOME
@@ -2351,6 +2382,8 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 
                 return (
                   <div className="space-y-4 pt-2">
+                    {!isSearching && (
+                      <>
                     {/* Shop Banner Header */}
                     <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-neutral-100">
                        <div className="h-40 sm:h-56 w-full relative">
@@ -2484,9 +2517,16 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                          </div>
                       </div>
                     )}
+                      </>
+                    )}
 
-                    {/* All Products in this Shop */}
-                    {renderHomeProductsSection(`All Products in ${shop?.name || 'Shop'}`, true)}
+                    {/* All Products in this Shop (or Search Results when searching) */}
+                    {renderHomeProductsSection(
+                      isSearching
+                        ? `Search Results for "${searchQuery.trim()}"`
+                        : `All Products in ${shop?.name || 'Shop'}`,
+                      true
+                    )}
                   </div>
                 );
               })()
@@ -2527,7 +2567,38 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
         {currentTab === 'products' && !showCategoryProductsPage && (
           <div className="space-y-4">
-            {/* Categories Page - ONLY Categories in Separate Neat Boxes */}
+            {isSearching ? (
+              <div className="space-y-3">
+                <div className="bg-white rounded-2xl shadow-sm p-3.5 sm:p-4 border border-neutral-100 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-black text-primary truncate">
+                      Search Results for "{searchQuery.trim()}"
+                    </h2>
+                    <p className="text-xs text-neutral-500">
+                      {homeFilteredProducts.length} {homeFilteredProducts.length === 1 ? 'Product' : 'Products'} found
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-xs font-bold text-neutral-600 hover:text-primary bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-full transition-colors shrink-0"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {homeFilteredProducts.length === 0 ? (
+                    <div className="col-span-full text-center py-12 text-neutral-400 bg-white rounded-2xl border border-neutral-100">
+                      <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                      <p>{t.noProducts}</p>
+                    </div>
+                  ) : (
+                    homeFilteredProducts.map(renderProductCard)
+                  )}
+                </div>
+              </div>
+            ) : (
+            /* Categories Page - ONLY Categories in Separate Neat Boxes */
             <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
@@ -2586,12 +2657,32 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 
         {currentTab === 'products' && showCategoryProductsPage && (
           <div className="space-y-4">
-            {/* New Page Header for Selected Category */}
+            {isSearching ? (
+              <div className="bg-white rounded-2xl shadow-sm p-3.5 sm:p-4 border border-neutral-100 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-black text-primary truncate">
+                    "{searchQuery.trim()}" in {selectedCategory === 'All' ? 'All Products' : getCategoryName(selectedCategory)}
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'} found
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-xs font-bold text-neutral-600 hover:text-primary bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-full transition-colors shrink-0"
+                >
+                  Clear
+                </button>
+              </div>
+            ) : (
+            /* New Page Header for Selected Category */
             <div className="bg-white rounded-2xl shadow-sm p-4 border border-neutral-100 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <button
@@ -2645,6 +2736,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 {lang === 'ta' ? 'எல்லா பிரிவுகள்' : 'All Categories'}
               </button>
             </div>
+            )}
 
             {/* Products Grid for Selected Category */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
