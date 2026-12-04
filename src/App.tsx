@@ -7,6 +7,7 @@ const AdminApp = lazy(() => import('./admin/AdminApp'));
 import LocationMap from './LocationMap';
 import AddressManager from './AddressManager';
 import QRCode from 'react-qr-code';
+import Fuse from 'fuse.js';
 
 
 interface ErrorBoundaryProps {
@@ -1006,6 +1007,67 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [lang, setLang] = useState<'en' | 'ta'>('en');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('rappani_search_history');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const skipNextBlurSaveRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('rappani_search_history', JSON.stringify(searchHistory));
+    } catch {}
+  }, [searchHistory]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, []);
+
+  const saveSearchHistory = (term: string) => {
+    const cleaned = term.trim();
+    if (cleaned.length < 2) return;
+    setSearchHistory(prev => {
+      const filtered = prev.filter(item => item.toLowerCase() !== cleaned.toLowerCase());
+      return [cleaned, ...filtered].slice(0, 15);
+    });
+  };
+
+  const deleteSearchHistoryItem = (term: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSearchHistory(prev => prev.filter(item => item !== term));
+  };
+
+  const clearAllSearchHistory = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSearchHistory([]);
+  };
+
+  const selectSearchSuggestion = (term: string) => {
+    skipNextBlurSaveRef.current = true;
+    setSearchQuery(term);
+    saveSearchHistory(term);
+    setIsSearchFocused(false);
+    (document.activeElement as HTMLElement)?.blur?.();
+  };
   const [selectedCategory, setSelectedCategory] = useState(() => initialViewFromLoc?.cat || 'All');
   const [showCategoryProductsPage, setShowCategoryProductsPage] = useState(() => Boolean(initialViewFromLoc?.catPage));
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -1415,6 +1477,10 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   };
 
   const openProductDetails = (product: Product) => {
+    if (searchQuery.trim()) {
+      saveSearchHistory(searchQuery);
+    }
+    setIsSearchFocused(false);
     pushView({ productId: product.id, productData: product, zoomImg: null });
   };
 
@@ -1453,31 +1519,128 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     ? publicShops.find(s => s.id === selectedShopId) 
     : publicShops.find(s => s.id === 'main-shop') || publicShops[0];
 
-  const homeFilteredProducts = scopedProducts.filter(product => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      product.name.toLowerCase().includes(q) ||
-      (product.category || '').toLowerCase().includes(q) ||
-      (product.brand || '').toLowerCase().includes(q)
+  const getSmartSearchMatches = (sourceList: Product[], query: string): Product[] => {
+    const trimmed = query.trim();
+    if (!trimmed) return sourceList;
+    const lowerQ = trimmed.toLowerCase();
+    const tokens = lowerQ.split(/\s+/).filter(Boolean);
+
+    const directMatches: Product[] = [];
+    const seenIds = new Set<string>();
+
+    // 1. Exact & multi-token matches (highest relevance first)
+    for (const p of sourceList) {
+      const searchable = [
+        p.name || '',
+        p.category || '',
+        (p as any).subcategory || '',
+        p.brand || '',
+        Array.isArray((p as any).tags) ? (p as any).tags.join(' ') : '',
+        p.description || ''
+      ].join(' ').toLowerCase();
+
+      if (searchable.includes(lowerQ) || tokens.every(tok => searchable.includes(tok))) {
+        directMatches.push(p);
+        seenIds.add(p.id);
+      }
+    }
+
+    // 2. Fuzzy / related matches via Fuse.js (handles typos and partial related terms)
+    const fuse = new Fuse(sourceList, {
+      keys: [
+        { name: 'name', weight: 0.45 },
+        { name: 'category', weight: 0.25 },
+        { name: 'subcategory', weight: 0.1 },
+        { name: 'brand', weight: 0.1 },
+        { name: 'tags', weight: 0.05 },
+        { name: 'description', weight: 0.05 }
+      ],
+      threshold: 0.42,
+      ignoreLocation: true,
+      minMatchCharLength: 2,
+    });
+
+    for (const res of fuse.search(trimmed)) {
+      if (!seenIds.has(res.item.id)) {
+        directMatches.push(res.item);
+        seenIds.add(res.item.id);
+      }
+    }
+
+    return directMatches;
+  };
+
+  const getRelatedProducts = (pool: Product[], matched: Product[], limit = 8): Product[] => {
+    if (!searchQuery.trim() || matched.length === 0) return [];
+    const matchedIds = new Set(matched.map(p => p.id));
+    const matchedCategories = new Set(
+      matched.map(p => (p.category || '').trim().toLowerCase()).filter(Boolean)
     );
-  });
+    const matchedBrands = new Set(
+      matched.map(p => (p.brand || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    const related: Product[] = [];
+    for (const p of pool) {
+      if (matchedIds.has(p.id)) continue;
+      const cat = (p.category || '').trim().toLowerCase();
+      const brand = (p.brand || '').trim().toLowerCase();
+      if ((cat && matchedCategories.has(cat)) || (brand && matchedBrands.has(brand))) {
+        related.push(p);
+        if (related.length >= limit) break;
+      }
+    }
+    return related;
+  };
+
+  const homeFilteredProducts = getSmartSearchMatches(scopedProducts, searchQuery);
 
   const selectedCategoryObj = selectedCategory === 'All'
     ? null
     : displayCategories.find(c => (c.name || '').trim().toLowerCase() === selectedCategory.trim().toLowerCase()) || { name: selectedCategory };
 
-  const filteredProducts = scopedProducts.filter(product => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch = !q ||
-      product.name.toLowerCase().includes(q) ||
-      (product.category || '').toLowerCase().includes(q) ||
-      (product.brand || '').toLowerCase().includes(q);
-    const matchesCategory = selectedCategory === 'All'
-      ? true
-      : productMatchesCategory(product, selectedCategoryObj);
-    return matchesSearch && matchesCategory;
-  });
+  const categoryScopedProducts = selectedCategory === 'All'
+    ? scopedProducts
+    : scopedProducts.filter(product => productMatchesCategory(product, selectedCategoryObj));
+
+  const filteredProducts = getSmartSearchMatches(categoryScopedProducts, searchQuery);
+
+  const searchSuggestions = (() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const list: { label: string; type: 'history' | 'category' | 'product' }[] = [];
+    const seen = new Set<string>();
+
+    for (const h of searchHistory) {
+      if (h.toLowerCase().includes(q) && !seen.has(h.toLowerCase())) {
+        seen.add(h.toLowerCase());
+        list.push({ label: h, type: 'history' });
+      }
+    }
+
+    const suggestionPool = currentTab === 'products' && showCategoryProductsPage ? categoryScopedProducts : scopedProducts;
+    for (const p of getSmartSearchMatches(suggestionPool, searchQuery).slice(0, 8)) {
+      const nameKey = p.name.trim().toLowerCase();
+      if (nameKey && !seen.has(nameKey)) {
+        seen.add(nameKey);
+        list.push({ label: p.name.trim(), type: 'product' });
+      }
+      if (list.length >= 7) break;
+    }
+
+    if (!(currentTab === 'products' && showCategoryProductsPage)) {
+      for (const c of displayCategories) {
+        const cName = (c.name || '').trim();
+        if (cName && cName.toLowerCase().includes(q) && !seen.has(cName.toLowerCase())) {
+          seen.add(cName.toLowerCase());
+          list.push({ label: cName, type: 'category' });
+        }
+        if (list.length >= 8) break;
+      }
+    }
+
+    return list.slice(0, 8);
+  })();
 
   const addToCart = (product: Product) => {
     // If tracking stock and stock is less than 1, do not add
@@ -1574,6 +1737,22 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
   const isSearching = searchQuery.trim().length > 0;
 
+  const renderRelatedProductsGrid = (pool: Product[], matched: Product[], embedded = false) => {
+    const related = getRelatedProducts(pool, matched);
+    if (related.length === 0) return null;
+    return (
+      <div className={embedded ? 'mt-6 pt-5 border-t border-neutral-100' : 'bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-neutral-100 mt-4'}>
+        <h3 className="text-sm sm:text-base font-black text-primary mb-3 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-gold-500" />
+          Related Products
+        </h3>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          {related.map(renderProductCard)}
+        </div>
+      </div>
+    );
+  };
+
   const renderHomeProductsSection = (title: string, isShopHome = false) => {
     const visibleHomeProducts = homeFilteredProducts.slice(0, homeVisibleCount);
     const hasMoreToShow = homeFilteredProducts.length > homeVisibleCount;
@@ -1619,7 +1798,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
               {visibleHomeProducts.map(renderProductCard)}
             </div>
-            {(hasMoreToShow || hasMore) && (
+            {!isSearching && (hasMoreToShow || hasMore) && (
               <div className="mt-6 flex flex-col items-center justify-center gap-2 py-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-neutral-500">
                   <div className="w-4 h-4 border-2 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
@@ -1634,6 +1813,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 </button>
               </div>
             )}
+            {isSearching && renderRelatedProductsGrid(scopedProducts, homeFilteredProducts, true)}
           </>
         )}
       </div>
@@ -2185,10 +2365,17 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
              </div>
           )}
         </div>
-        {/* Search Bar */}
+        {/* Search Bar with Related Suggestions & Deletable Search History */}
         {(currentTab === 'home' || currentTab === 'products') && (
-          <div className="px-4 pb-3">
-            <div className="relative">
+          <div className="px-4 pb-3" ref={searchContainerRef}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveSearchHistory(searchQuery);
+                setIsSearchFocused(false);
+              }}
+              className="relative"
+            >
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
               <input 
                 type="text" 
@@ -2203,19 +2390,125 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 }
                 className="w-full bg-white text-primary border-0 rounded-sm py-2.5 pl-10 pr-10 focus:outline-none shadow-inner text-sm"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => setIsSearchFocused(true)}
+                onClick={() => setIsSearchFocused(true)}
+                onBlur={() => {
+                  if (skipNextBlurSaveRef.current) {
+                    skipNextBlurSaveRef.current = false;
+                    return;
+                  }
+                  if (searchQuery.trim().length >= 2) {
+                    saveSearchHistory(searchQuery);
+                  }
+                }}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsSearchFocused(true);
+                }}
               />
               {isSearching && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setIsSearchFocused(true);
+                  }}
                   aria-label="Clear search"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-neutral-400 hover:text-primary hover:bg-neutral-100 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               )}
-            </div>
+
+              {/* Search History & Related Suggestions Dropdown */}
+              {isSearchFocused && (
+                (!isSearching && searchHistory.length > 0) ||
+                (isSearching && searchSuggestions.length > 0)
+              ) && (
+                <div className="absolute left-0 right-0 top-full mt-1.5 bg-white text-primary rounded-xl shadow-2xl border border-neutral-200 overflow-hidden z-[90] max-h-80 overflow-y-auto">
+                  {!isSearching ? (
+                    <div>
+                      <div className="px-3.5 py-2 bg-neutral-50 border-b border-neutral-100 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-gold-500" />
+                          Recent Searches
+                        </span>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={clearAllSearchHistory}
+                          className="text-[11px] font-bold text-red-500 hover:text-red-600"
+                        >
+                          Clear All
+                        </button>
+                      </div>
+                      <div className="divide-y divide-neutral-100">
+                        {searchHistory.map((term) => (
+                          <div
+                            key={term}
+                            className="flex items-center justify-between px-3.5 py-2 hover:bg-gold-50/70 transition-colors group"
+                          >
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => selectSearchSuggestion(term)}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
+                            >
+                              <Clock className="w-4 h-4 text-neutral-400 shrink-0" />
+                              <span className="text-sm font-medium text-primary truncate">{term}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete search history ${term}`}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => deleteSearchHistoryItem(term, e)}
+                              className="p-1.5 -mr-1 rounded-full text-neutral-400 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="px-3.5 py-2 bg-neutral-50 border-b border-neutral-100">
+                        <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-gold-500" />
+                          Related Suggestions
+                        </span>
+                      </div>
+                      <div className="divide-y divide-neutral-100">
+                        {searchSuggestions.map((s) => (
+                          <button
+                            type="button"
+                            key={`${s.type}-${s.label}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => selectSearchSuggestion(s.label)}
+                            className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-gold-50/70 cursor-pointer transition-colors text-left"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              {s.type === 'history' ? (
+                                <Clock className="w-4 h-4 text-neutral-400 shrink-0" />
+                              ) : s.type === 'category' ? (
+                                <Tag className="w-4 h-4 text-gold-500 shrink-0" />
+                              ) : (
+                                <Search className="w-4 h-4 text-neutral-400 shrink-0" />
+                              )}
+                              <span className="text-sm font-medium text-primary truncate">{s.label}</span>
+                            </div>
+                            <span className="text-[10px] font-bold uppercase text-neutral-400 ml-2 shrink-0">
+                              {s.type === 'history' ? 'Recent' : s.type === 'category' ? 'Category' : 'Product'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
           </div>
         )}
       </header>
@@ -2596,6 +2889,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     homeFilteredProducts.map(renderProductCard)
                   )}
                 </div>
+                {renderRelatedProductsGrid(scopedProducts, homeFilteredProducts, false)}
               </div>
             ) : (
             /* Categories Page - ONLY Categories in Separate Neat Boxes */
@@ -2749,6 +3043,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 filteredProducts.map(renderProductCard)
               )}
             </div>
+            {isSearching && renderRelatedProductsGrid(categoryScopedProducts, filteredProducts, false)}
           </div>
         )}
 
