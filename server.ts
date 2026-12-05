@@ -13,7 +13,7 @@ import { v2 as cloudinary } from "cloudinary";
 import { CloudinaryStorage } from "multer-storage-cloudinary";
 import Razorpay from "razorpay";
 import crypto from "crypto";
-import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, resetWhatsAppSession, requestWhatsAppPairingCode, sendWhatsAppMessage } from "./whatsappBot";
+import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, waConnectedPhone, waConnectedName, resetWhatsAppSession, disconnectWhatsAppSession, shutdownWhatsAppBot, requestWhatsAppPairingCode, sendWhatsAppMessage } from "./whatsappBot";
 
 dotenv.config();
 
@@ -1700,7 +1700,7 @@ async function startServer() {
 
   // --- Admin WhatsApp API ---
   app.get("/api/admin/whatsapp/status", authenticateToken, verifySuperAdmin, (req, res) => {
-    res.json({ connected: isWaConnected, qr: waQrCode, status: waStatus, error: waLastError });
+    res.json({ connected: isWaConnected, qr: waQrCode, status: waStatus, error: waLastError, phone: waConnectedPhone, name: waConnectedName });
   });
 
   app.post("/api/admin/whatsapp/reset", authenticateToken, verifySuperAdmin, async (req, res) => {
@@ -1709,6 +1709,15 @@ async function startServer() {
       res.json({ success: true, connected: isWaConnected, qr: waQrCode, status: waStatus });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || "Failed to reset WhatsApp session" });
+    }
+  });
+
+  app.post("/api/admin/whatsapp/disconnect", authenticateToken, verifySuperAdmin, async (req, res) => {
+    try {
+      await disconnectWhatsAppSession();
+      res.json({ success: true, connected: isWaConnected, qr: waQrCode, status: waStatus });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || "Failed to disconnect WhatsApp session" });
     }
   });
 
@@ -2156,9 +2165,21 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  const handleGracefulShutdown = async (signal: string) => {
+    console.log(`[Server] Received ${signal}. Flushing WhatsApp session and shutting down...`);
+    await shutdownWhatsAppBot().catch(console.error);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000);
+  };
+
+  process.once("SIGTERM", () => void handleGracefulShutdown("SIGTERM"));
+  process.once("SIGINT", () => void handleGracefulShutdown("SIGINT"));
 }
 
 async function seedInitialData() {
