@@ -1856,9 +1856,17 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   };
 
   const cartTotalAmount = Math.round(cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0));
-  // Calculate delivery fee: Only apply the highest delivery charge among all products, once per order
+  // Use the Admin Panel -> Website Settings delivery charge for Home Delivery orders
+  const parsedSettingDeliveryCharge = Number(settings.delivery_charge);
+  const configuredDeliveryCharge =
+    settings.delivery_charge !== undefined &&
+    String(settings.delivery_charge).trim() !== '' &&
+    Number.isFinite(parsedSettingDeliveryCharge) &&
+    parsedSettingDeliveryCharge >= 0
+      ? Math.round(parsedSettingDeliveryCharge)
+      : 30;
   const deliveryFee = (deliveryMethod === 'home' && cart.length > 0)
-    ? Math.max(...cart.map(item => item.product.deliveryCharge ?? 30))
+    ? configuredDeliveryCharge
     : 0;
   const rawDiscount = appliedCoupon ? Math.round(cartTotalAmount * (appliedCoupon.discountPercent / 100)) : 0;
   const discountAmount = (appliedCoupon && appliedCoupon.maxDiscount && rawDiscount > appliedCoupon.maxDiscount)
@@ -3481,7 +3489,9 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                             className={`flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 transition-all font-bold text-sm ${deliveryMethod === 'home' ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-md' : 'border-neutral-200 bg-white text-neutral-500 hover:border-blue-300'}`}>
                             <span className="text-2xl">🚚</span>
                             <span>Home Delivery</span>
-                            <span className="text-[10px] font-normal text-neutral-400">Delivered to your door</span>
+                            <span className="text-[10px] font-normal text-neutral-400">
+                              {configuredDeliveryCharge === 0 ? 'Free Delivery' : `Delivery Fee: ₹${configuredDeliveryCharge}`}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -4922,14 +4932,19 @@ export default function App() {
   const refreshStorefrontData = async () => {
     try {
       const isAdmin = !!localStorage.getItem('adminToken');
-      const [allProducts, cats, shopsData] = await Promise.all([
+      const [allProducts, cats, shopsData, allSettings] = await Promise.all([
         (isAdmin ? fetchAllAdminProducts() : loadAllPublicProducts()).catch(() => null),
         fetchCategoriesApi().catch(() => null),
         fetchPublicShopsApi().catch(() => null),
+        fetchSettings().catch(() => null),
       ]);
       if (Array.isArray(allProducts)) setProducts(allProducts);
       if (Array.isArray(cats)) setApiCategories(cats);
       if (Array.isArray(shopsData)) setPublicShops(shopsData);
+      if (Array.isArray(allSettings)) {
+        const settingsMap = allSettings.reduce((acc: any, curr: any) => ({ ...acc, [curr.key]: curr.value }), {});
+        setSettings(settingsMap);
+      }
     } catch (e) {
       console.error("Failed to refresh storefront data", e);
     }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Save, Store, Globe, MapPin, Phone } from 'lucide-react';
 import { updateSetting } from '../../App';
 import LocationMap from '../../LocationMap';
@@ -10,11 +10,28 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
   const [adminEmail, setAdminEmail] = useState(settings.admin_email || 'admin@rappani.in');
   const [storeAddress, setStoreAddress] = useState(settings.store_address || 'Rappani Store, Main Street, TN, India');
   const [metaDesc, setMetaDesc] = useState(settings.meta_description || 'Discover a wide range of premium stationery, beautiful gifts, and fancy items for all your needs.');
-  const [deliveryCharge, setDeliveryCharge] = useState(settings.delivery_charge || '30');
+  const [deliveryCharge, setDeliveryCharge] = useState(
+    settings.delivery_charge !== undefined && settings.delivery_charge !== '' ? String(settings.delivery_charge) : '30'
+  );
   const [showMap, setShowMap] = useState(false);
+
+  useEffect(() => {
+    if (!settings) return;
+    if (settings.store_name !== undefined) setStoreName(settings.store_name);
+    if (settings.store_tagline !== undefined) setStoreTagline(settings.store_tagline);
+    if (settings.admin_phone !== undefined) setAdminPhone(settings.admin_phone);
+    if (settings.admin_email !== undefined) setAdminEmail(settings.admin_email);
+    if (settings.store_address !== undefined) setStoreAddress(settings.store_address);
+    if (settings.meta_description !== undefined) setMetaDesc(settings.meta_description);
+    if (settings.delivery_charge !== undefined && settings.delivery_charge !== '') {
+      setDeliveryCharge(String(settings.delivery_charge));
+    }
+  }, [settings]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanDeliveryCharge = String(Math.max(0, Math.round(Number(deliveryCharge) || 0)));
+    setDeliveryCharge(cleanDeliveryCharge);
     try {
       await updateSetting('store_name', storeName);
       await updateSetting('store_tagline', storeTagline);
@@ -22,7 +39,7 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
       await updateSetting('admin_email', adminEmail);
       await updateSetting('store_address', storeAddress);
       await updateSetting('meta_description', metaDesc);
-      await updateSetting('delivery_charge', deliveryCharge);
+      await updateSetting('delivery_charge', cleanDeliveryCharge);
       
       setSettings({
         ...settings,
@@ -32,7 +49,7 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
         admin_email: adminEmail,
         store_address: storeAddress,
         meta_description: metaDesc,
-        delivery_charge: deliveryCharge
+        delivery_charge: cleanDeliveryCharge
       });
       alert('Settings saved successfully!');
     } catch (err) {
@@ -66,8 +83,9 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
                 <input type="text" value={storeTagline} onChange={(e) => setStoreTagline(e.target.value)} className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-md focus:bg-white focus:ring-2 focus:ring-gray-900 focus:border-gray-900 outline-none transition-all text-sm" />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Home Delivery Charge (?) </label>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Home Delivery Charge (₹)</label>
                 <input type="number" min="0" value={deliveryCharge} onChange={(e) => setDeliveryCharge(e.target.value)} className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-md focus:bg-white focus:ring-2 focus:ring-gray-900 focus:border-gray-900 outline-none transition-all text-sm" placeholder="e.g. 30" />
+                <p className="text-xs text-gray-500 mt-1">Charged for Home Delivery orders at checkout (enter 0 for Free Delivery).</p>
               </div>
             </div>
           </div>
