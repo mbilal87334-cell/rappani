@@ -21,7 +21,6 @@ import type { Product } from '../App';
 
 interface StorefrontHeroProps {
   t: any;
-  lang: 'en' | 'ta';
   slideProducts: Product[];
   currentSlide: number;
   setCurrentSlide: React.Dispatch<React.SetStateAction<number>>;
@@ -44,7 +43,6 @@ interface StorefrontHeroProps {
 
 export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
   t,
-  lang,
   slideProducts,
   currentSlide,
   setCurrentSlide,
@@ -79,11 +77,7 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
           <div className="lg:col-span-7 space-y-5">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/15 backdrop-blur-md text-[11px] font-semibold tracking-wide text-gold-200">
               <Sparkles className="w-3.5 h-3.5 text-gold-400 shrink-0" />
-              <span>
-                {lang === 'ta'
-                  ? 'ரப்பானி ஸ்டோர் • மேலப்பாளையம் பிரீமியம் ஷாப்பிங்'
-                  : 'Rappani Store • Melapalayam Flagship Marketplace'}
-              </span>
+              <span>Rappani Store • Melapalayam Flagship Marketplace</span>
             </div>
 
             <div className="space-y-3">
@@ -365,7 +359,6 @@ interface CategoryStripProps {
   getOptimizedImageUrl: (url: string, width?: number) => string;
   onSelectCategory: (catName: string) => void;
   onOpenAllCategories: () => void;
-  lang: 'en' | 'ta';
 }
 
 export const CategoryStrip: React.FC<CategoryStripProps> = ({
@@ -376,7 +369,6 @@ export const CategoryStrip: React.FC<CategoryStripProps> = ({
   getOptimizedImageUrl,
   onSelectCategory,
   onOpenAllCategories,
-  lang,
 }) => {
   if (categories.length === 0) return null;
 
@@ -388,7 +380,7 @@ export const CategoryStrip: React.FC<CategoryStripProps> = ({
             Curated Aisles
           </span>
           <h2 className="text-lg sm:text-2xl font-extrabold text-primary tracking-tight">
-            {lang === 'ta' ? 'பிரிவுகள் வாரியாக தேடுங்கள்' : 'Shop by Category'}
+            Shop by Category
           </h2>
         </div>
         <button
@@ -396,7 +388,7 @@ export const CategoryStrip: React.FC<CategoryStripProps> = ({
           onClick={onOpenAllCategories}
           className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:text-gold-600 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-colors cursor-pointer shrink-0"
         >
-          {lang === 'ta' ? 'அனைத்தும் பார்க்க' : 'All Categories'}
+          All Categories
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

@@ -300,7 +300,7 @@ export async function deleteProduct(id: string) {
   return res.json();
 }
 
-// --- Translations (தமிழ் & English) ---
+// --- Storefront Text (English) ---
 const translations = {
   en: {
     storeName: "Rappani",
@@ -308,7 +308,6 @@ const translations = {
     home: "Home",
     products: "Products",
     contact: "Contact",
-    adminLogin: "Admin Login",
     welcome: "Welcome to Rappani Premium Store v3.0",
     heroTitle1: "Your One-Stop Shop for",
     heroTitle2: "Stationary",
@@ -374,81 +373,6 @@ const translations = {
     shopPickup: "Shop Pickup",
     enterAddress: "Enter Full Delivery Address",
   },
-
-  ta: {
-    storeName: "ரப்பாணி",
-    tagline: "ஸ்டேஷனரி & ஃபேன்ஸி ஸ்டோர்",
-    title: "ரப்பாணி ஸ்டேஷனரி & ஃபேன்ஸி ஸ்டோர்",
-    home: "முகப்பு",
-    products: "பொருட்கள்",
-    contact: "தொடர்புக்கு",
-    adminLogin: "அட்மின்",
-    welcome: "ரப்பாணி பிரீமியம் ஸ்டோர் v3.0-க்கு வரவேற்கிறோம்",
-    heroTitle1: "உங்களுக்கு தேவையான",
-    heroTitle2: "ஸ்டேஷனரி",
-    heroTitle3: "மற்றும்",
-    heroTitle4: "ஃபேன்ஸி",
-    heroTitle5: "பொருட்கள்",
-    heroDesc: "உங்களுக்குத் தேவையான அனைத்து சிறந்த ஸ்டேஷனரி, அழகான பரிசுகள் மற்றும் ஃபேன்ஸி பொருட்களை இங்கே கண்டறியுங்கள். சிறந்த விலையில் தரமான பொருட்கள்.",
-    shopNow: "பொருட்களைப் பார்க்க",
-    contactUs: "தொடர்பு கொள்ள",
-    featuredProducts: "எங்கள் சிறப்பான பொருட்கள்",
-    featuredDesc: "நாங்கள் உங்களுக்காகத் தேர்ந்தெடுத்த ஸ்டேஷனரி மற்றும் ஃபேன்ஸி பொருட்களைப் பாருங்கள்.",
-    buyWhatsapp: "WhatsApp-ல் வாங்க",
-    getInTouch: "தொடர்பு கொள்ளுங்கள்",
-    contactDesc: "ஆர்டர்கள் மற்றும் விவரங்களுக்கு எங்கள் கடையை நேரில் அணுகவும் அல்லது ஆன்லைனில் தொடர்பு கொள்ளவும். உங்களுக்கு உதவ நாங்கள் காத்திருக்கிறோம்!",
-    callUs: "அழைக்க",
-    emailUs: "இமெயில் அனுப்ப",
-    addressTitle: "ரப்பானி ஸ்டோர்",
-    addressDesc: "21,B கொட்டிகுளம் ரோடு, ரப்பானி பஜார்\nமேலப்பாளையம், திருநெல்வேலி-627005",
-    rights: "ரப்பானி ஸ்டேஷனரி மற்றும் ஃபேன்ஸி ஸ்டோர். அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை.",
-    all: "அனைத்தும்",
-    stationary: "ஸ்டேஷனரி",
-    fancy: "ஃபேன்ஸி",
-    searchPlaceholder: "பொருட்களைத் தேடுங்கள்...",
-    noProducts: "பொருட்கள் எதுவும் இல்லை",
-    storageStatus: "நினைவக நிலை: உள்ளூர் தரவுத்தளம் செயலில் உள்ளது",
-    toys: "பொம்மைகள்",
-    sports: "விளையாட்டுப் பொருட்கள்",
-    snacks: "ஸ்நாக்ஸ்",
-    cart: "கார்ட்",
-    addToCart: "கார்ட்டில் சேர்க்க",
-    checkoutWhatsapp: "WhatsApp-ல் வாங்க",
-    emptyCart: "கார்ட் காலியாக உள்ளது",
-    total: "மொத்தம்",
-    offer: "ஆஃபர்",
-    offers: "சிறப்பு ஆஃபர்கள்",
-    originalPrice: "பழைய விலை (விருப்பமிருந்தால்)",
-    paymentInfo: "8940324030 என்ற எண்ணிற்கு GPay செய்துவிட்டு, கடைக்கு வந்து பொருட்களைப் பெற்றுக்கொள்ளவும்.",
-    payGpay: "GPay / UPI-ல் செலுத்துங்கள்",
-    outOfStock: "ஸ்டாக் இல்லை",
-    enterDetails: "உங்கள் விவரங்களை உள்ளிடவும்",
-    invalidPhone: "சரியான 10-இலக்க போன் நம்பரை உள்ளிடவும்",
-    nameLabel: "உங்கள் பெயர்",
-    phoneLabel: "போன் நம்பர்",
-    sendOtp: "WhatsApp-ல் OTP பெறுக",
-    verifyOtp: "OTP-ஐ சரிபார்",
-    enterOtp: "4-இலக்க OTP",
-    phoneVerified: "✔ சரிபார்க்கப்பட்டது",
-    unverifiedPhoneError: "OTP மூலம் உங்கள் எண்ணை சரிபார்க்கவும்.",
-    productDetails: "பொருள் விவரங்கள்",
-    clickToSee: "கூடுதல் விவரங்களைப் பார்க்க தட்டவும்",
-    stockAvailable: "இருப்பு உள்ளது",
-    shareProduct: "WhatsApp-ல் பகிர",
-    viewProduct: "பார்க்க",
-    deliveryFee: "டெலிவரி கட்டணம்",
-    freeDelivery: "இலவச டெலிவரி",
-    distanceToStore: "டெலிவரி பகுதி",
-    tooFarError: "திருநெல்வேலிக்குள் மட்டுமே ஆர்டர் மற்றும் டெலிவரி செய்யப்படும்.",
-    calculatingLocation: "இருப்பிடத்தை சரிபார்க்கிறது...",
-    locationBlocked: "டெலிவரி கட்டணத்தை கணக்கிட லொகேஷன் அனுமதியை வழங்கவும்.",
-    refreshLocation: "லொகேஷனை புதுப்பி",
-    deliveryMethod: "டெலிவரி முறை",
-    homeDelivery: "Home Delivery (வீட்டிற்கே வரும்)",
-    shopPickup: "Shop Pickup (கடைக்கு வந்து வாங்கிக்கொள்ளலாம்)",
-    enterAddress: "முழு வீட்டு முகவரியை உள்ளிடவும்",
-  }
-
 };
 
 // --- Store Coordinates ---
@@ -1059,7 +983,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   }, [currentTab]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [lang, setLang] = useState<'en' | 'ta'>('en');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHistory, setSearchHistory] = useState<string[]>(() => {
     try {
@@ -1183,11 +1106,11 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     touchEndX.current = null;
   };
   const t = {
-    ...translations[lang],
-    storeName: settings.store_name || translations[lang].storeName,
-    tagline: settings.store_tagline || translations[lang].tagline,
-    addressTitle: settings.store_name || translations[lang].addressTitle,
-    addressDesc: settings.store_address || translations[lang].addressDesc
+    ...translations.en,
+    storeName: settings.store_name || translations.en.storeName,
+    tagline: settings.store_tagline || translations.en.tagline,
+    addressTitle: settings.store_name || translations.en.addressTitle,
+    addressDesc: settings.store_address || translations.en.addressDesc
   };
 
   const refreshLocation = () => {
@@ -1287,8 +1210,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     const normalized = (catName || '').trim().toLowerCase();
     const cat = categories.find(c => (c.name || '').trim().toLowerCase() === normalized);
     if (!cat) return catName;
-    if (lang === 'ta' && cat.ta) return cat.ta;
-    if (lang === 'en' && cat.en) return cat.en;
+    if (cat.en) return cat.en;
     return cat.name;
   };
 
@@ -1322,11 +1244,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, [currentTab, products.length, hasMore, isLoadingMore]);
-
-  const toggleLanguage = () => {
-    setLang(lang === 'en' ? 'ta' : 'en');
-  };
-
 
   const publicProducts = products.filter(p => p.isVisible !== false);
   const scopedProducts = selectedShopId
@@ -1384,8 +1301,8 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     const result = Object.values(catByKey);
     if (result.length === 0 && !selectedShopId) {
       return [
-        { id: 'Stationary', name: 'Stationary', icon: '📝', en: 'Stationery', ta: 'ஸ்டேஷனரி' },
-        { id: 'Fancy', name: 'Fancy Items', icon: '🎀', en: 'Fancy Items', ta: 'ஃபேன்ஸி பொருட்கள்' }
+        { id: 'Stationary', name: 'Stationary', icon: '📝', en: 'Stationery' },
+        { id: 'Fancy', name: 'Fancy Items', icon: '🎀', en: 'Fancy Items' }
       ];
     }
 
@@ -1393,7 +1310,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   })();
 
   const categories = [
-    { id: 'All', name: 'All', icon: '🛒', en: 'All', ta: 'அனைத்தும்' },
+    { id: 'All', name: 'All', icon: '🛒', en: 'All' },
     ...displayCategories
   ];
 
@@ -1770,7 +1687,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         }}
         onUpdateQuantity={updateQuantity}
         outOfStockLabel={t.outOfStock}
-        addToCartLabel={lang === 'ta' ? 'சேர்க்க' : 'Add'}
+        addToCartLabel="Add"
       />
     );
   };
@@ -1854,7 +1771,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 onClick={openCategoriesList}
                 className="text-xs font-bold text-gold-900 hover:text-primary bg-gold-100 px-3.5 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0 cursor-pointer"
               >
-                {lang === 'ta' ? 'பிரிவுகள்' : (isShopHome ? 'Categories' : 'All Categories')}
+                {isShopHome ? 'Categories' : 'All Categories'}
               </button>
             )}
           </div>
@@ -2670,17 +2587,8 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             </div>
           )}
 
-          {/* Right Utility Actions (Language, Wishlist, Cart, Account) */}
+          {/* Right Utility Actions (Wishlist, Cart, Account) */}
           <div className="flex items-center gap-2 order-2 md:order-4 shrink-0">
-            <button
-              type="button"
-              onClick={toggleLanguage}
-              aria-label="Switch language"
-              className="px-2.5 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-primary text-[11px] font-bold transition-colors cursor-pointer"
-            >
-              {lang === 'en' ? 'தமிழ்' : 'EN'}
-            </button>
-
             <button
               type="button"
               onClick={() => openTab('favorites')}
@@ -2754,7 +2662,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     {/* 1. Large Editorial Hero Section */}
                     <StorefrontHero
                       t={t}
-                      lang={lang}
                       slideProducts={slideProducts}
                       currentSlide={currentSlide}
                       setCurrentSlide={setCurrentSlide}
@@ -2790,7 +2697,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                       getOptimizedImageUrl={getPremiumImageUrl}
                       onSelectCategory={openCategoryProducts}
                       onOpenAllCategories={openCategoriesList}
-                      lang={lang}
                     />
 
                     {/* 3. Signature Multi-Shop Cards */}
@@ -2808,7 +2714,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                     {/* 4. Trending & Featured Curated Strip */}
                     {featuredProducts.length > 0 && (
                       <CuratedProductStrip
-                        title={lang === 'ta' ? 'சிறப்பு & டிரெண்டிங் பொருட்கள்' : 'Trending & Featured'}
+                        title="Trending & Featured"
                         eyebrow="Handpicked Favorites"
                         icon="trending"
                         products={featuredProducts.slice(0, 4)}
@@ -2844,7 +2750,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                         <>
                           {bestSellerList.length > 0 && scopedProducts.length > 6 && (
                             <CuratedProductStrip
-                              title={lang === 'ta' ? 'அதிகம் விற்பனையாகும் பொருட்கள்' : 'Best Sellers & Top Rated'}
+                              title="Best Sellers & Top Rated"
                               eyebrow="Customer Favorites"
                               icon="sparkles"
                               products={bestSellerList}
@@ -2853,7 +2759,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                           )}
                           {scopedProducts.length > 8 && (
                             <CuratedProductStrip
-                              title={lang === 'ta' ? 'புதிய வரவுகள்' : 'New Arrivals'}
+                              title="New Arrivals"
                               eyebrow="Just Added to Store"
                               icon="package"
                               products={scopedProducts.slice(0, 4)}
@@ -2870,7 +2776,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                 {renderHomeProductsSection(
                   isSearching
                     ? `Search Results for "${searchQuery.trim()}"`
-                    : (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'Explore All Products'),
+                    : 'Explore All Products',
                   false
                 )}
               </div>
@@ -3114,7 +3020,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   </span>
                   <h2 className="text-xl sm:text-2xl font-extrabold text-primary flex items-center gap-2 tracking-tight">
                     <LayoutGrid className="w-5 h-5 text-gold-500" />
-                    {lang === 'ta' ? 'அனைத்து பிரிவுகள்' : 'All Categories'}
+                    All Categories
                   </h2>
                   <p className="text-xs sm:text-sm text-neutral-500 mt-0.5">
                     {visibleCategories.length} {visibleCategories.length === 1 ? 'Category' : 'Categories'} available — tap any category to view products
@@ -3210,7 +3116,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   className="px-3 py-2 rounded-full bg-neutral-100 hover:bg-gold-100 text-primary transition-colors shrink-0 flex items-center gap-1.5 text-xs font-bold cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">{lang === 'ta' ? 'பிரிவுகள்' : 'Categories'}</span>
+                  <span className="hidden sm:inline">Categories</span>
                 </button>
                 <div className="flex items-center gap-3 min-w-0">
                   {selectedCategoryObj && (selectedCategoryObj as any).image ? (
@@ -3231,7 +3137,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   <div className="min-w-0">
                     <h2 className="text-lg sm:text-xl font-extrabold text-primary truncate">
                       {selectedCategory === 'All'
-                        ? (lang === 'ta' ? 'அனைத்து பொருட்கள்' : 'All Products')
+                        ? 'All Products'
                         : getCategoryName(selectedCategory)}
                     </h2>
                     <p className="text-xs text-neutral-500">
@@ -3266,7 +3172,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                   onClick={openCategoriesList}
                   className="text-xs font-bold text-gold-900 hover:text-primary bg-gold-100 px-3.5 py-1.5 rounded-full border border-gold-200 transition-colors shrink-0 cursor-pointer"
                 >
-                  {lang === 'ta' ? 'எல்லா பிரிவுகள்' : 'All Categories'}
+                  All Categories
                 </button>
               </div>
             </div>
@@ -4383,8 +4289,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       {/* Executive Storefront Footer */}
       <StorefrontFooter
         t={t}
-        lang={lang}
-        onToggleLanguage={toggleLanguage}
         shops={publicShops}
         categories={displayCategories}
         getCategoryName={getCategoryName}

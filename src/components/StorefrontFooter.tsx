@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Globe,
   Heart,
   Instagram,
   LayoutGrid,
@@ -9,18 +8,14 @@ import {
   MessageCircle,
   Package,
   Phone,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Store,
   User,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 interface StorefrontFooterProps {
   t: any;
-  lang: 'en' | 'ta';
-  onToggleLanguage: () => void;
   shops: any[];
   categories: any[];
   getCategoryName: (name: string) => string;
@@ -35,8 +30,6 @@ interface StorefrontFooterProps {
 
 export const StorefrontFooter: React.FC<StorefrontFooterProps> = ({
   t,
-  lang,
-  onToggleLanguage,
   shops,
   categories,
   getCategoryName,
@@ -192,21 +185,6 @@ export const StorefrontFooter: React.FC<StorefrontFooterProps> = ({
                 <User className="w-3.5 h-3.5" />
                 Account
               </button>
-              <button
-                type="button"
-                onClick={onToggleLanguage}
-                className="flex items-center gap-1.5 text-gold-300 hover:text-gold-200 font-semibold transition-colors cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                {lang === 'en' ? 'தமிழ்' : 'English'}
-              </button>
-              <Link
-                to="/admin"
-                className="flex items-center gap-1.5 text-slate-400 hover:text-gold-300 transition-colors"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Admin
-              </Link>
             </div>
 
             <div className="pt-2 border-t border-white/10 space-y-1.5 text-xs text-slate-400">
