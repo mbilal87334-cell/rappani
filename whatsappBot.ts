@@ -33,6 +33,18 @@ let isConnecting = false;
 let isShuttingDown = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let consecutiveFailures = 0;
+
+export type BaileysIncomingHandler = (payload: {
+    wamid?: string;
+    rawPhone: string;
+    customerName?: string;
+    text: string;
+}) => Promise<void>;
+
+let onBaileysIncomingMessage: BaileysIncomingHandler | null = null;
+export function setBaileysIncomingHandler(handler: BaileysIncomingHandler) {
+    onBaileysIncomingMessage = handler;
+}
 let activeFlushAuthSaves: (() => Promise<void>) | null = null;
 
 const SESSION_META_ID = 'wa_session_meta';
@@ -527,10 +539,29 @@ export async function connectToWhatsApp() {
         // Handle incoming messages
         sock.ev.on('messages.upsert', async (m: any) => {
             if (m.type !== 'notify') return;
-            const msg = m.messages[0];
-            if (!msg.message || msg.key.fromMe) return;
-
-            console.log('[WhatsApp] Received msg from', msg.key.remoteJid, ':', msg.message.conversation || msg.message.extendedTextMessage?.text);
+            for (const msg of m.messages || []) {
+                if (!msg.message || msg.key.fromMe) continue;
+                const remoteJid: string = msg.key.remoteJid || '';
+                if (!remoteJid.endsWith('@s.whatsapp.net')) continue;
+                const text =
+                    msg.message.conversation ||
+                    msg.message.extendedTextMessage?.text ||
+                    msg.message.imageMessage?.caption ||
+                    msg.message.buttonsResponseMessage?.selectedDisplayText ||
+                    msg.message.listResponseMessage?.title ||
+                    '';
+                if (!text) continue;
+                const rawPhone = remoteJid.replace(/@s\.whatsapp\.net$/, '');
+                console.log('[WhatsApp] Received msg from', rawPhone, ':', text);
+                if (onBaileysIncomingMessage) {
+                    onBaileysIncomingMessage({
+                        wamid: msg.key.id || undefined,
+                        rawPhone,
+                        customerName: msg.pushName || '',
+                        text,
+                    }).catch((err) => console.error('[WhatsApp] Incoming bot handler error:', err));
+                }
+            }
         });
     } catch (err: any) {
         waStatus = 'reconnecting';

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast, Toaster } from 'react-hot-toast';
 import AdminLayout from './AdminLayout';
 import Dashboard from './pages/Dashboard';
 import ProductManager from './pages/ProductManager';
@@ -54,6 +54,7 @@ export default function AdminApp({
 
   return (
     <AdminLayout setIsAuthenticated={setIsAuthenticated}>
+      <Toaster position="top-center" />
       <Routes>
         <Route path="/" element={<Dashboard orders={orders} products={products} fetchError={fetchError} />} />
         <Route path="/products" element={<ProductManager products={products} setProducts={setProducts} apiCategories={apiCategories} />} />

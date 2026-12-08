@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Download, Trash2, Filter, PackageOpen, X, MapPin, Search, Phone, MessageCircle, Eye } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { Download, Trash2, Filter, PackageOpen, X, MapPin, Search, Phone, MessageCircle, Eye, AlertTriangle } from 'lucide-react';
 import { Order } from '../../App';
 import { fetchWithAuth } from '../../api';
 import { MapContainer, TileLayer, Marker } from 'react-leaflet';
@@ -19,6 +20,16 @@ export default function OrderManager({ orders }: { orders: Order[] }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMap, setViewMap] = useState<{lat: number, lng: number} | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [pendingWaRequests, setPendingWaRequests] = useState<number>(0);
+
+  useEffect(() => {
+    fetchWithAuth('/api/admin/whatsapp/requests?status=Pending')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.requests) setPendingWaRequests(d.requests.length);
+      })
+      .catch(() => null);
+  }, []);
 
   const filteredOrders = orders.filter(order => {
     const matchesStatus = statusFilter === 'All Status' ||
@@ -95,7 +106,7 @@ export default function OrderManager({ orders }: { orders: Order[] }) {
     <div className="max-w-5xl mx-auto pb-10">
       {/* Header Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center flex-wrap gap-4">
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Orders</h1>
           <button onClick={handleExportCSV} className="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 text-sm font-medium rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors shadow-sm">
             <Download size={16} />
@@ -106,7 +117,27 @@ export default function OrderManager({ orders }: { orders: Order[] }) {
             Reset Orders DB
           </button>
         </div>
+        <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+          Auto WhatsApp status alerts enabled
+        </span>
       </div>
+
+      {pendingWaRequests > 0 && (
+        <div className="mb-5 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-amber-900">
+            <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+            <span>
+              <strong>{pendingWaRequests}</strong> pending WhatsApp Cancellation / Return request(s) await review.
+            </span>
+          </div>
+          <Link
+            to="/admin/whatsapp"
+            className="text-xs font-semibold px-3 py-1.5 bg-amber-600 text-white rounded-lg hover:bg-amber-700 whitespace-nowrap"
+          >
+            Review in WhatsApp AI
+          </Link>
+        </div>
+      )}
 
       <div className="mb-6 flex flex-col sm:flex-row gap-3">
         <div className="relative">

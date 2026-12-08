@@ -13,7 +13,11 @@ import { v2 as cloudinary } from "cloudinary";
 import { CloudinaryStorage } from "multer-storage-cloudinary";
 import Razorpay from "razorpay";
 import crypto from "crypto";
-import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, waConnectedPhone, waConnectedName, resetWhatsAppSession, disconnectWhatsAppSession, shutdownWhatsAppBot, requestWhatsAppPairingCode, sendWhatsAppMessage } from "./whatsappBot";
+import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, waConnectedPhone, waConnectedName, resetWhatsAppSession, disconnectWhatsAppSession, shutdownWhatsAppBot, requestWhatsAppPairingCode, sendWhatsAppMessage, setBaileysIncomingHandler } from "./whatsappBot";
+import { processFailedMessageRetries } from "./whatsappCloud";
+import { broadcastCouponOffer, notifyOrderCreated, notifyOrderStatusChanged, notifyPaymentResult, processInboundWhatsAppMessage } from "./whatsappEngine";
+import { ensureWhatsAppDefaults, WhatsAppBotConfig } from "./whatsappModels";
+import { registerWhatsAppRoutes } from "./whatsappAdminRoutes";
 import { validateTirunelveliShippingAddress } from "./src/utils/tirunelveli";
 
 dotenv.config();
@@ -295,7 +299,12 @@ async function startServer() {
   const uploadsDir = path.join(ROOT_DIR, "public", "uploads");
 
   app.use(cors());
-  app.use(express.json({ limit: '50mb' }));
+  app.use(express.json({
+    limit: '50mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }));
 
   // Connect to MongoDB
   try {
@@ -303,7 +312,18 @@ async function startServer() {
     dbConnectionState = "connected";
     console.log("Connected to MongoDB Cloud Database");
     await seedInitialData();
-    
+    await ensureWhatsAppDefaults();
+
+    // Route incoming Baileys personal/business chats through unified WhatsApp AI engine
+    setBaileysIncomingHandler(async (incoming) => {
+      await processInboundWhatsAppMessage({ ...incoming, channel: 'baileys' });
+    });
+
+    // Failed outbound WhatsApp message retry scheduler (every 60s)
+    setInterval(() => {
+      processFailedMessageRetries().catch(() => null);
+    }, 60_000);
+
     // Start WhatsApp Bot
     connectToWhatsApp().catch(err => console.error("WhatsApp Bot Error:", err));
   } catch (error: any) {
@@ -1295,9 +1315,8 @@ async function startServer() {
         await incrementCouponUse(couponCode);
       }
 
-      // SEND WHATSAPP MESSAGE
-      const msg = `Hi ${customerName},\n\nYour order (ID: ${orderId}) has been successfully placed for ₹${totalAmount}.\n\nThank you for shopping with Rappani Store! 🚀`;
-      await sendWhatsAppMessage(customerPhone, msg);
+      // Send Customer Confirmation + Multi-Shop Admin WhatsApp Alerts
+      notifyOrderCreated(newOrder).catch((e) => console.error("[WHATSAPP] notifyOrderCreated error:", e));
 
       res.json({ success: true, orderId });
     } catch (err: any) {
@@ -1347,15 +1366,16 @@ async function startServer() {
           await incrementCouponUse(order.couponCode);
         }
         
-        // SEND WHATSAPP MESSAGE
-        const msg = `Hi ${order.customerName},\n\nYour payment of ₹${order.totalAmount} for order ${order.id} was successful! 🚀\nWe are now processing your order.`;
-        await sendWhatsAppMessage(order.customerPhone, msg);
+        // Send Payment Success + Order Confirmation WhatsApp Notifications
+        notifyPaymentResult(order, true, razorpay_payment_id).catch((e) => console.error("[WHATSAPP] notifyPaymentResult error:", e));
+        notifyOrderCreated(order).catch((e) => console.error("[WHATSAPP] notifyOrderCreated error:", e));
 
         res.json({ success: true, message: "Payment verified successfully" });
       } else {
         // Payment failed verification
         order.paymentStatus = 'Failed';
         await order.save();
+        notifyPaymentResult(order, false).catch((e) => console.error("[WHATSAPP] notifyPaymentResult fail error:", e));
         res.status(400).json({ success: false, error: "Invalid payment signature" });
       }
     } catch (err: any) {
@@ -1424,10 +1444,11 @@ async function startServer() {
   app.put("/api/orders/:id", authenticateToken, verifyShopAdmin, async (req: any, res) => {
     try {
       const { id } = req.params;
+      const previousOrder = await Order.findOne({ id });
+      if (!previousOrder) return res.status(404).json({ success: false, error: "Order not found" });
       
       if (req.user.role === 'shopadmin') {
-        const order = await Order.findOne({ id });
-        if (order && !order.shopIds.includes(req.user.shopId)) {
+        if (!previousOrder.shopIds.includes(req.user.shopId)) {
           return res.status(403).json({ error: "Access denied" });
         }
       }
@@ -1453,6 +1474,14 @@ async function startServer() {
       );
 
       if (!order) return res.status(404).json({ success: false, error: "Order not found" });
+
+      const prevState = previousOrder.trackingStatus || previousOrder.status;
+      const nextState = trackingStatus || status;
+      if (nextState && nextState !== prevState) {
+        notifyOrderStatusChanged(order, prevState, nextState).catch((e) =>
+          console.error("[WHATSAPP] notifyOrderStatusChanged error:", e)
+        );
+      }
 
       res.json({ success: true, order });
     } catch (err: any) {
@@ -1545,6 +1574,12 @@ async function startServer() {
         maxDiscount: maxDiscount || 0,
         showToCustomers: showToCustomers || false
       });
+
+      WhatsAppBotConfig.findOne({ key: 'global' }).lean().then((cfg: any) => {
+        if (cfg?.autoNotifyOffers) {
+          broadcastCouponOffer(newCoupon).catch(() => null);
+        }
+      }).catch(() => null);
       
       res.json({ success: true, coupon: newCoupon });
     } catch (err: any) {
@@ -2072,103 +2107,19 @@ async function startServer() {
       res.status(500).json({ success: false, error: "Server error" });
     }
   });
-  // WhatsApp Webhook Verification (GET)
-  app.get("/api/whatsapp-webhook", (req, res) => {
-    const mode = req.query["hub.mode"];
-    const token = req.query["hub.verify_token"];
-    const challenge = req.query["hub.challenge"];
-
-    console.log(`[SERVER] Webhook Verification Request Received. Mode: ${mode}, Token: ${token}`);
-
-    if (mode === "subscribe" && token === process.env.WHATSAPP_VERIFY_TOKEN) {
-      console.log(`[SERVER] Webhook Verified Successfully!`);
-      res.status(200).send(challenge);
-    } else {
-      console.log(`[SERVER] Webhook Verification Failed!`);
-      res.sendStatus(403);
-    }
-  });
-
-  // WhatsApp Webhook Message Receiver (POST)
-  app.post("/api/whatsapp-webhook", async (req, res) => {
-    try {
-      console.log(`[SERVER] Incoming POST /api/whatsapp-webhook`);
-      const body = req.body;
-      console.log(`[SERVER] Webhook Body Object:`, body.object);
-      res.sendStatus(200); // Acknowledge receipt quickly to Meta
-
-      if (body.object === "whatsapp_business_account") {
-        for (const entry of body.entry) {
-          for (const change of entry.changes) {
-            if (change.value.messages && change.value.messages[0]) {
-              const message = change.value.messages[0];
-              const phone_number_id = change.value.metadata.phone_number_id;
-              const from = message.from;
-              let msgText = message.type === "text" ? message.text.body : "[Non-text message received]";
-
-              console.log(`[SERVER] Received WhatsApp msg from ${from}: ${msgText}`);
-
-              if (process.env.WHATSAPP_PHONE_NUMBER_ID && phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) {
-                continue;
-              }
-
-              let aiReply = "Thank you for contacting Rappani Store! How can we help you today?";
-              
-              // Call Gemini AI
-              if (process.env.GEMINI_API_KEY) {
-                try {
-                  const geminiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      contents: [{
-                        parts: [{ text: `You are the friendly customer assistant for Rappani Stationary & Fancy Store. Be concise, polite, and reply in the same language the user speaks. The user says: "${msgText}"` }]
-                      }]
-                    })
-                  });
-                  const geminiData = await geminiResponse.json();
-                  if (geminiData.candidates && geminiData.candidates.length > 0) {
-                    aiReply = geminiData.candidates[0].content.parts[0].text;
-                  } else {
-                    console.error("[SERVER] Gemini AI Error response:", geminiData);
-                  }
-                } catch (aiErr) {
-                  console.error("[SERVER] Gemini AI Error:", aiErr);
-                }
-              }
-
-              // Send Reply via WhatsApp API
-              if (process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
-                try {
-                  const waResponse = await fetch(`https://graph.facebook.com/v17.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-                    method: 'POST',
-                    headers: {
-                      'Authorization': `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
-                      'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                      messaging_product: "whatsapp",
-                      to: from,
-                      text: { body: aiReply }
-                    })
-                  });
-                  const waData = await waResponse.json();
-                  if (!waResponse.ok) {
-                    console.error(`[SERVER] WhatsApp API Error (${waResponse.status}):`, waData);
-                  } else {
-                    console.log(`[SERVER] Reply sent to ${from}`);
-                  }
-                } catch (waErr) {
-                  console.error("[SERVER] WhatsApp Fetch Error:", waErr);
-                }
-              }
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.error("[SERVER] Webhook Error:", err);
-    }
+  // Register Official Meta Cloud API Webhook & WhatsApp AI Admin Management Routes
+  registerWhatsAppRoutes(app, {
+    authenticateToken,
+    verifyShopAdmin,
+    verifySuperAdmin,
+    baileysState: () => ({
+      connected: isWaConnected,
+      qr: waQrCode,
+      status: waStatus,
+      error: waLastError,
+      phone: waConnectedPhone,
+      name: waConnectedName,
+    }),
   });
 
   // Serve uploaded files

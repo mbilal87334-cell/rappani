@@ -35,7 +35,7 @@ const ALL_MENU_ITEMS = [
   { path: '/admin/customers', icon: Users, label: 'Customers', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/revenue', icon: DollarSign, label: 'Revenue', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/transactions', icon: CreditCard, label: 'Transactions', roles: ['superadmin', 'shopadmin'] },
-  { path: '/admin/whatsapp', icon: MessageSquare, label: 'WhatsApp Bot', roles: ['superadmin'] },
+  { path: '/admin/whatsapp', icon: MessageSquare, label: 'WhatsApp AI', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/settings', icon: Settings, label: 'Website Settings', roles: ['superadmin'] },
   { path: '/admin/coupons', icon: Ticket, label: 'Coupons', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/reviews', icon: Star, label: 'Reviews', roles: ['superadmin', 'shopadmin'] },
