@@ -573,25 +573,39 @@ async function startServer() {
     }
   });
 
-  // OTP Validation Routes
+  // OTP Validation Routes (via connected WhatsApp Bot)
   app.post("/api/send-otp", async (req, res) => {
-    const { phone } = req.body;
-    if (!phone || phone.length !== 10) return res.status(400).json({ error: "Invalid phone number" });
+    const cleanPhone = String(req.body?.phone || "").replace(/\D/g, "").slice(-10);
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return res.status(400).json({ error: "Invalid 10-digit mobile number" });
+    }
 
     // Check if user is blocked
-    const user = await User.findOne({ phone });
+    const user = await User.findOne({ phone: cleanPhone });
     if (user && user.status === 'Blocked') {
       return res.status(403).json({ error: "Your account has been blocked from placing orders. Contact support." });
     }
 
-    // Generate a 4-digit OTP
+    // Generate a 4-digit OTP (Valid for 5 minutes)
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
-    // Valid for 5 minutes
-    otpStore.set(phone, { otp, expiresAt: Date.now() + 5 * 60 * 1000 });
+    otpStore.set(cleanPhone, { otp, expiresAt: Date.now() + 5 * 60 * 1000 });
 
+    const otpMessage = `*Rappani Store Verification*\n\nYour login OTP is: *${otp}*\n\nThis OTP is valid for 5 minutes. Please do not share it with anyone.`;
+
+    let waSent = false;
+    try {
+      waSent = await sendWhatsAppMessage(cleanPhone, otpMessage);
+    } catch (err) {
+      console.error("[OTP] WhatsApp Bot send error:", err);
+    }
+
+    if (waSent) {
+      console.log(`[OTP] Sent OTP to ${cleanPhone} via connected WhatsApp Bot.`);
+      return res.json({ success: true, via: "whatsapp", message: "OTP sent to your WhatsApp!" });
+    }
+
+    // Optional SMS fallback only if Fast2SMS key is configured
     const apiKey = process.env.FAST2SMS_API_KEY;
-    console.log(`[OTP] Request to send OTP to ${phone}. Using Mock: ${!apiKey}`);
-
     if (apiKey) {
       try {
         const response = await fetch("https://www.fast2sms.com/dev/bulkV2", {
@@ -603,73 +617,66 @@ async function startServer() {
           body: JSON.stringify({
             message: `Your Rappani Store verification OTP is ${otp}`,
             route: "q",
-            numbers: phone,
+            numbers: cleanPhone,
           })
         });
         const data = await response.json();
-        console.log(`[OTP] Fast2SMS Response:`, data);
         if (data.return) {
-          console.log(`[SMS SENT] OTP for ${phone} sent via Fast2SMS`);
-          res.json({ success: true, message: "OTP Sent successfully via SMS" });
-        } else {
-          console.error("[SMS ERROR] Fast2SMS error:", data);
-          // Fallback to simulated OTP so the user is not completely blocked from buying
-          res.json({
-            success: true,
-            mockOtp: otp,
-            message: `Fast2SMS Gateway Error: ${data.message || 'API failed'}. Falling back to Simulated SMS.`
-          });
+          console.log(`[SMS SENT] OTP for ${cleanPhone} sent via Fast2SMS fallback`);
+          return res.json({ success: true, via: "sms", message: "OTP sent via SMS!" });
         }
-      } catch (e: any) {
-        console.error("[SMS ERROR] Fast2SMS request failed:", e);
-        // Fallback on network error
-        res.json({ success: true, mockOtp: otp, message: "SMS Gateway Error. Simulated Mode." });
+      } catch (e) {
+        console.error("[SMS ERROR] Fast2SMS fallback failed:", e);
       }
-    } else {
-      console.log(`[SIMULATED SMS] OTP for ${phone} is ${otp}`);
-      // Simulate SMS by returning it to client (only for testing without real SMS API)
-      res.json({ success: true, mockOtp: otp, message: "No FAST2SMS Key. Simulated Mode." });
     }
+
+    otpStore.delete(cleanPhone);
+    console.warn(`[OTP] Failed sending OTP to ${cleanPhone}: WhatsApp bot not connected.`);
+    return res.status(503).json({
+      success: false,
+      error: "WhatsApp Bot is currently not connected. Please ask admin to connect WhatsApp Bot and try again."
+    });
   });
 
   app.post("/api/verify-otp", async (req, res) => {
-    const { phone, otp } = req.body;
-    console.log(`[OTP] Verification request for ${phone} with OTP ${otp}`);
+    const cleanPhone = String(req.body?.phone || "").replace(/\D/g, "").slice(-10);
+    const { otp } = req.body;
+    console.log(`[OTP] Verification request for ${cleanPhone}`);
 
-    const user = await User.findOne({ phone });
+    const user = await User.findOne({ phone: cleanPhone });
     if (user && user.status === 'Blocked') {
       return res.status(403).json({ error: "Your account has been blocked." });
     }
 
-    const record = otpStore.get(phone);
+    const record = otpStore.get(cleanPhone);
 
     if (!record) {
-      console.warn(`[OTP] No record found for ${phone}`);
+      console.warn(`[OTP] No record found for ${cleanPhone}`);
       return res.status(400).json({ error: "No OTP assigned to this number" });
     }
     
     if (record.expiresAt < Date.now()) {
-      console.warn(`[OTP] Expired for ${phone}`);
-      otpStore.delete(phone);
+      console.warn(`[OTP] Expired for ${cleanPhone}`);
+      otpStore.delete(cleanPhone);
       return res.status(400).json({ error: "OTP Expired" });
     }
 
-    if (record.otp !== String(otp).trim()) {
-      console.warn(`[OTP] Incorrect OTP for ${phone}. Expected: ${record.otp}, Got: ${otp}`);
+    if (record.otp !== String(otp || "").trim()) {
+      console.warn(`[OTP] Incorrect OTP for ${cleanPhone}`);
       return res.status(400).json({ error: "Invalid OTP" });
     }
 
     // OTP matches correctly
-    console.log(`[OTP] Successfully verified ${phone}`);
-    otpStore.delete(phone);
+    console.log(`[OTP] Successfully verified ${cleanPhone}`);
+    otpStore.delete(cleanPhone);
 
     // Find or Create User
-    User.findOne({ phone }).then(async (user) => {
+    User.findOne({ phone: cleanPhone }).then(async (user) => {
       let loggedInUser = user;
       if (!loggedInUser) {
         loggedInUser = new User({ 
-          phone, 
-          name: `User_${phone.slice(-4)}` 
+          phone: cleanPhone, 
+          name: `User_${cleanPhone.slice(-4)}` 
         });
         await loggedInUser.save();
       }

@@ -352,7 +352,7 @@ const translations = {
     invalidPhone: "Please enter a valid 10-digit mobile number",
     nameLabel: "Your Name",
     phoneLabel: "Phone Number",
-    sendOtp: "Send OTP (Simulated)",
+    sendOtp: "Send OTP via WhatsApp",
     verifyOtp: "Verify OTP",
     enterOtp: "Enter 4-digit OTP",
     phoneVerified: "✔ Phone Verified",
@@ -426,7 +426,7 @@ const translations = {
     invalidPhone: "சரியான 10-இலக்க போன் நம்பரை உள்ளிடவும்",
     nameLabel: "உங்கள் பெயர்",
     phoneLabel: "போன் நம்பர்",
-    sendOtp: "OTP அனுப்பு",
+    sendOtp: "WhatsApp-ல் OTP பெறுக",
     verifyOtp: "OTP-ஐ சரிபார்",
     enterOtp: "4-இலக்க OTP",
     phoneVerified: "✔ சரிபார்க்கப்பட்டது",
@@ -1133,7 +1133,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [showGPayConfirm, setShowGPayConfirm] = useState(() => initialViewFromLoc?.modal === 'gpay');
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
   const [utrNumber, setUtrNumber] = useState('');
-  const [mockOtp, setMockOtp] = useState<string | null>(null);
   const [orderSuccessModal, setOrderSuccessModal] = useState<string | null>(null);
   const [homeVisibleCount, setHomeVisibleCount] = useState(10);
   const [productsVisibleCount, setProductsVisibleCount] = useState(10);
@@ -1223,35 +1222,30 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
   const handleSendOtp = async (e: React.MouseEvent) => {
     e.preventDefault();
+    const cleanPhone = customerPhone.replace(/\D/g, '').slice(-10);
     const phoneRegex = /^[0-9]{10}$/;
-    if (!phoneRegex.test(customerPhone.trim())) {
+    if (!phoneRegex.test(cleanPhone)) {
       setCheckoutError(t.invalidPhone);
       return;
     }
+    setCustomerPhone(cleanPhone);
     setCheckoutError('');
     setIsSendingOtp(true);
     try {
       const res = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: customerPhone }),
+        body: JSON.stringify({ phone: cleanPhone }),
       });
       const data = await res.json();
       if (data.success) {
         setIsOtpSent(true);
-        if (data.mockOtp) {
-          setMockOtp(data.mockOtp);
-          // Still alert as fallback
-          alert(`SIMULATED SMS\n\nYour Rappani Store OTP is: ${data.mockOtp}`);
-        } else {
-          setMockOtp(null);
-          toast.success("OTP Sent to your mobile successfully!");
-        }
+        toast.success("OTP sent to your WhatsApp number!");
       } else {
-        setCheckoutError(data.error || "Failed to send OTP");
+        setCheckoutError(data.error || "Failed to send OTP via WhatsApp");
       }
     } catch (err) {
-      setCheckoutError("Failed to send OTP.");
+      setCheckoutError("Failed to send OTP. Please try again.");
     } finally {
       setIsSendingOtp(false);
     }
@@ -1260,23 +1254,25 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const handleVerifyOtp = async (e: React.MouseEvent) => {
     e.preventDefault();
     if (!otpInput) return;
+    const cleanPhone = customerPhone.replace(/\D/g, '').slice(-10);
     setIsVerifyingOtp(true);
     setCheckoutError('');
     try {
       const res = await fetch('/api/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: customerPhone, otp: otpInput }),
+        body: JSON.stringify({ phone: cleanPhone, otp: otpInput.trim() }),
       });
       const data = await res.json();
       if (data.success) {
         setIsPhoneVerified(true);
         setIsOtpSent(false);
-        setMockOtp(null); // Clear mock OTP
+        setOtpInput('');
         if (data.token) {
           localStorage.setItem('rappani_customer_token', data.token);
           setCustomerToken(data.token);
         }
+        toast.success("Phone verified!");
       } else {
         setCheckoutError(data.error || "Invalid OTP");
       }
@@ -4679,34 +4675,50 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             <h2 className="font-black text-xl text-primary">Login / Register</h2>
           </div>
           <div className="flex-1 overflow-y-auto p-6 bg-white flex flex-col items-center justify-center">
-             <div className="w-20 h-20 bg-gold-50 rounded-full flex items-center justify-center text-gold-600 mb-6">
-                <Smartphone className="w-10 h-10" />
+             <div className="w-20 h-20 bg-emerald-50 border border-emerald-200 rounded-full flex items-center justify-center text-emerald-600 mb-6">
+                <MessageCircle className="w-10 h-10" />
              </div>
-             <h3 className="text-2xl font-black text-primary mb-2 text-center">Welcome Back</h3>
-             <p className="text-neutral-500 text-center mb-8 px-4 text-sm font-medium">Enter your mobile number to securely login or register.</p>
+             <h3 className="text-2xl font-black text-primary mb-2 text-center">Login with WhatsApp OTP</h3>
+             <p className="text-neutral-500 text-center mb-8 px-4 text-sm font-medium">Enter your 10-digit WhatsApp mobile number. We will send a 4-digit verification OTP directly to your WhatsApp.</p>
              
              <div className="w-full max-w-sm space-y-4">
                 <div>
-                  <label className="text-xs font-bold text-neutral-500 uppercase ml-1">Mobile Number</label>
+                  <label className="text-xs font-bold text-neutral-500 uppercase ml-1">WhatsApp Mobile Number</label>
                   <input 
                     type="tel" 
-                    placeholder="Enter your 10-digit mobile number" 
+                    placeholder="Enter 10-digit WhatsApp number" 
                     value={customerPhone}
-                    onChange={e => { setCustomerPhone(e.target.value); setCheckoutError(''); }}
-                    className="w-full bg-stone-50 border border-neutral-200 rounded-xl py-3.5 px-4 focus:outline-none focus:ring-2 focus:ring-gold-500 font-bold"
+                    maxLength={10}
+                    disabled={isOtpSent}
+                    onChange={e => { setCustomerPhone(e.target.value.replace(/\D/g, '').slice(0, 10)); setCheckoutError(''); }}
+                    className="w-full bg-stone-50 border border-neutral-200 rounded-xl py-3.5 px-4 focus:outline-none focus:ring-2 focus:ring-gold-500 font-bold disabled:opacity-70"
                   />
                 </div>
                 {checkoutError && <p className="text-red-500 text-sm font-bold text-center">{checkoutError}</p>}
                 
                 {isOtpSent ? (
                    <div className="space-y-4 animate-fade-in">
+                     <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2">
+                       <span className="flex items-center gap-1.5">
+                         <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                         OTP sent to WhatsApp (+91 {customerPhone})
+                       </span>
+                       <button
+                         type="button"
+                         onClick={() => { setIsOtpSent(false); setOtpInput(''); setCheckoutError(''); }}
+                         className="text-primary underline font-bold cursor-pointer shrink-0"
+                       >
+                         Change
+                       </button>
+                     </div>
                      <div>
-                       <label className="text-xs font-bold text-neutral-500 uppercase ml-1">Enter OTP</label>
+                       <label className="text-xs font-bold text-neutral-500 uppercase ml-1">Enter WhatsApp OTP</label>
                        <input 
                          type="text" 
-                         placeholder="4-digit OTP" 
+                         placeholder="Enter 4-digit OTP from WhatsApp" 
                          value={otpInput} 
-                         onChange={e => setOtpInput(e.target.value)} 
+                         maxLength={6}
+                         onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))} 
                          className="w-full bg-gold-50 border border-gold-200 rounded-xl py-3.5 px-4 focus:outline-none focus:ring-2 focus:ring-gold-500 font-bold text-center tracking-widest text-lg" 
                        />
                      </div>
@@ -4716,10 +4728,19 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                           goBackOneStep(() => setIsAuthModalOpen(false));
                        }
                      }} disabled={isVerifyingOtp} className="w-full premium-button py-3.5 rounded-xl font-bold shadow-md shadow-gold-500/20">{isVerifyingOtp ? 'Verifying...' : 'Verify & Login'}</button>
+                     <button
+                       type="button"
+                       onClick={handleSendOtp}
+                       disabled={isSendingOtp}
+                       className="w-full text-xs font-bold text-emerald-700 hover:text-emerald-800 py-2 cursor-pointer"
+                     >
+                       {isSendingOtp ? 'Resending on WhatsApp...' : 'Resend OTP on WhatsApp'}
+                     </button>
                    </div>
                 ) : (
-                   <button onClick={handleSendOtp} disabled={isSendingOtp} className="w-full bg-primary hover:bg-[#6D28D9] text-white py-3.5 rounded-xl font-bold shadow-md shadow-primary/20 transition-colors">
-                     {isSendingOtp ? 'Sending...' : 'Send OTP'}
+                   <button onClick={handleSendOtp} disabled={isSendingOtp} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 rounded-xl font-bold shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                     <MessageCircle className="w-4 h-4" />
+                     {isSendingOtp ? 'Sending on WhatsApp...' : t.sendOtp}
                    </button>
                 )}
              </div>
