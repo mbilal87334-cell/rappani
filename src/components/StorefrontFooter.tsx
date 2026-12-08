@@ -230,7 +230,7 @@ export const StorefrontFooter: React.FC<StorefrontFooterProps> = ({
         <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
           <p>© {new Date().getFullYear()} {t.rights}</p>
           <p className="text-slate-400">
-            Melapalayam • Tirunelveli • Fast Local Pickup & Delivery
+            Melapalayam • Delivery Exclusively Across Tirunelveli
           </p>
         </div>
       </div>

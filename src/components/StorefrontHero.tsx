@@ -338,8 +338,8 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
             <Truck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-primary truncate">Pickup & Delivery</div>
-            <div className="text-[11px] text-neutral-500 truncate">Within 5KM local express</div>
+            <div className="text-xs font-bold text-primary truncate">Tirunelveli Delivery</div>
+            <div className="text-[11px] text-neutral-500 truncate">Orders delivered across Tirunelveli</div>
           </div>
         </div>
 

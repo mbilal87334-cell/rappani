@@ -3,6 +3,8 @@ import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-lea
 import { Check, X as CloseIcon, MapPin, Search, Navigation, Layers, Loader } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import toast from 'react-hot-toast';
+import { isTirunelveliCoordinates } from './utils/tirunelveli';
 
 // Fix default marker icon in react-leaflet with Google-style red pin
 const customIcon = new L.Icon({
@@ -16,6 +18,7 @@ const customIcon = new L.Icon({
 interface LocationMapProps {
   onConfirm: (address: string, lat?: number, lng?: number) => void;
   onCancel: () => void;
+  restrictToTirunelveli?: boolean;
 }
 
 function LocationMarker({ position, setPosition }: { position: L.LatLng | null; setPosition: (p: L.LatLng) => void }) {
@@ -38,7 +41,7 @@ function RecenterMap({ center }: { center: [number, number] }) {
   return null;
 }
 
-export default function LocationMap({ onConfirm, onCancel }: LocationMapProps) {
+export default function LocationMap({ onConfirm, onCancel, restrictToTirunelveli = false }: LocationMapProps) {
   const [position, setPosition] = useState<L.LatLng | null>(null);
   const [address, setAddress] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
@@ -114,7 +117,8 @@ export default function LocationMap({ onConfirm, onCancel }: LocationMapProps) {
     setIsSearching(true);
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(value)}&countrycodes=in&limit=5`);
+        const q = restrictToTirunelveli ? `${value}, Tirunelveli, Tamil Nadu` : value;
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&countrycodes=in&limit=5`);
         const data = await res.json();
         setSearchResults(data || []);
         setShowSearchResults(true);
@@ -151,8 +155,14 @@ export default function LocationMap({ onConfirm, onCancel }: LocationMapProps) {
             <MapPin className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-bold text-base text-gray-900 leading-tight">Google Map Location</h2>
-            <p className="text-[11px] text-gray-500">Tap anywhere on map to pin delivery address</p>
+            <h2 className="font-bold text-base text-gray-900 leading-tight">
+              {restrictToTirunelveli ? 'Pin Delivery Location (Tirunelveli)' : 'Google Map Location'}
+            </h2>
+            <p className="text-[11px] text-gray-500">
+              {restrictToTirunelveli
+                ? 'Orders & delivery available strictly inside Tirunelveli'
+                : 'Tap anywhere on map to pin delivery address'}
+            </p>
           </div>
         </div>
         <button onClick={onCancel} className="p-2 rounded-full hover:bg-gray-100 text-gray-600">
@@ -259,7 +269,14 @@ export default function LocationMap({ onConfirm, onCancel }: LocationMapProps) {
         </div>
 
         <button
-          onClick={() => position && onConfirm(address, position.lat, position.lng)}
+          onClick={() => {
+            if (!position) return;
+            if (restrictToTirunelveli && !isTirunelveliCoordinates(position.lat, position.lng)) {
+              toast.error('Sorry! Orders & delivery are available only inside Tirunelveli.');
+              return;
+            }
+            onConfirm(address, position.lat, position.lng);
+          }}
           disabled={!position || isLoading}
           className="w-full bg-primary hover:bg-primary-dark text-white rounded-xl py-3.5 font-bold text-sm disabled:opacity-50 disabled:bg-gray-400 flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
         >

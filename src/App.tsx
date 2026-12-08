@@ -13,6 +13,15 @@ import { QuickViewModal } from './components/QuickViewModal';
 import { ShopCardsSection, ShopHeroBanner } from './components/ShopCardsSection';
 import { StorefrontHero, CategoryStrip, LimitedTimeShowcase, CuratedProductStrip } from './components/StorefrontHero';
 import { StorefrontFooter } from './components/StorefrontFooter';
+import {
+  TIRUNELVELI_AREAS,
+  TIRUNELVELI_DISTRICT,
+  TIRUNELVELI_STATE,
+  isTirunelveliCoordinates,
+  isTirunelveliDistrictName,
+  isTirunelveliPincode,
+  validateTirunelveliShippingAddress,
+} from './utils/tirunelveli';
 
 
 interface ErrorBoundaryProps {
@@ -355,8 +364,8 @@ const translations = {
     viewProduct: "View",
     deliveryFee: "Delivery Fee",
     freeDelivery: "Free Delivery",
-    distanceToStore: "Distance to Store",
-    tooFarError: "We deliver only within 5KM. You are too far.",
+    distanceToStore: "Delivery Zone",
+    tooFarError: "Orders & Home Delivery are available only inside Tirunelveli.",
     calculatingLocation: "Checking location...",
     locationBlocked: "Allow location access for delivery.",
     refreshLocation: "Refresh Location",
@@ -429,8 +438,8 @@ const translations = {
     viewProduct: "பார்க்க",
     deliveryFee: "டெலிவரி கட்டணம்",
     freeDelivery: "இலவச டெலிவரி",
-    distanceToStore: "கடைக்கும் உங்களுக்குமான தூரம்",
-    tooFarError: "கடையிலிருந்து 5கிமீ சுற்றளவிற்குள் மட்டுமே டெலிவரி செய்யப்படும். நீங்கள் தூரமாக உள்ளீர்கள்.",
+    distanceToStore: "டெலிவரி பகுதி",
+    tooFarError: "திருநெல்வேலிக்குள் மட்டுமே ஆர்டர் மற்றும் டெலிவரி செய்யப்படும்.",
     calculatingLocation: "இருப்பிடத்தை சரிபார்க்கிறது...",
     locationBlocked: "டெலிவரி கட்டணத்தை கணக்கிட லொகேஷன் அனுமதியை வழங்கவும்.",
     refreshLocation: "லொகேஷனை புதுப்பி",
@@ -560,12 +569,12 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     street: '',
     area: '',
     landmark: '',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: '',
+    state: TIRUNELVELI_STATE,
+    district: TIRUNELVELI_DISTRICT,
     pincode: '',
     addressType: 'Home (All day delivery)',
-    instructions: ''
+    instructions: '',
+    mapsLink: ''
   });
   const [addressErrors, setAddressErrors] = useState<Record<string, boolean>>({});
 
@@ -578,30 +587,48 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
         toast.error("Please select or enter a delivery address!");
         return false;
       }
+      const savedCheck = validateTirunelveliShippingAddress(deliveryAddress, 'home');
+      if (!savedCheck.valid) {
+        toast.error(savedCheck.reason || "Delivery is available only inside Tirunelveli!");
+        return false;
+      }
       return true;
     }
 
-    // 1. Mandatory: Map location MUST be pinned
+    // 1. Mandatory: Map location MUST be pinned inside Tirunelveli
     const hasMapLink = !!checkoutAddressFields.mapsLink || (deliveryAddress && deliveryAddress.includes('maps.google.com'));
     if (!hasMapLink) {
-      toast.error("Please pin your delivery location on the map first! 📍");
+      toast.error("Please pin your delivery location inside Tirunelveli on the map first! 📍");
       return false;
     }
-    
-    // 2. Mandatory: All address fields MUST be filled
+
+    // 2. Mandatory: All Tirunelveli address fields MUST be filled
     const errors: Record<string, boolean> = {};
     if (!checkoutAddressFields.name.trim()) errors.name = true;
     if (!checkoutAddressFields.phone.trim()) errors.phone = true;
     if (!checkoutAddressFields.doorNo.trim()) errors.doorNo = true;
     if (!checkoutAddressFields.street.trim()) errors.street = true;
     if (!checkoutAddressFields.area.trim()) errors.area = true;
-    if (!checkoutAddressFields.state.trim()) errors.state = true;
-    if (!checkoutAddressFields.district.trim()) errors.district = true;
     if (!checkoutAddressFields.pincode.trim()) errors.pincode = true;
-    
+
     setAddressErrors(errors);
     if (Object.keys(errors).length > 0) {
-      toast.error("Please fill all required address fields: Door No, Street, Area, District & Pincode!");
+      toast.error("Please fill all required address fields: Door No, Street, Area in Tirunelveli & Pincode!");
+      return false;
+    }
+
+    const tirunelveliCheck = validateTirunelveliShippingAddress({
+      addressText: deliveryAddress,
+      district: TIRUNELVELI_DISTRICT,
+      state: TIRUNELVELI_STATE,
+      area: checkoutAddressFields.area,
+      pincode: checkoutAddressFields.pincode,
+      mapsLink: checkoutAddressFields.mapsLink,
+    }, 'home');
+
+    if (!tirunelveliCheck.valid) {
+      setAddressErrors(prev => ({ ...prev, pincode: true }));
+      toast.error(tirunelveliCheck.reason || t.tooFarError);
       return false;
     }
 
@@ -612,23 +639,33 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
   const handleCheckoutPincodeChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const pin = e.target.value.replace(/\D/g, '').slice(0, 6);
-    setCheckoutAddressFields(prev => ({ ...prev, pincode: pin }));
+    setCheckoutAddressFields(prev => ({ ...prev, pincode: pin, district: TIRUNELVELI_DISTRICT, state: TIRUNELVELI_STATE }));
     setAddressErrors(prev => ({ ...prev, pincode: false }));
-    
+
     if (pin.length === 6) {
+      if (!isTirunelveliPincode(pin)) {
+        setAddressErrors(prev => ({ ...prev, pincode: true }));
+        toast.error("Orders accepted only inside Tirunelveli! Enter a Tirunelveli pincode (627xxx).");
+        return;
+      }
       setIsFetchingCheckoutPincode(true);
       try {
         const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
         const data = await res.json();
         if (data && data[0].Status === "Success") {
           const postOffice = data[0].PostOffice[0];
+          if (postOffice.District && !isTirunelveliDistrictName(postOffice.District)) {
+            setAddressErrors(prev => ({ ...prev, pincode: true }));
+            toast.error(`Sorry! Pincode ${pin} is in ${postOffice.District}. We deliver only inside Tirunelveli.`);
+            return;
+          }
           setCheckoutAddressFields(prev => ({
             ...prev,
-            state: postOffice.State || prev.state,
-            district: postOffice.District || prev.district,
-            city: postOffice.Name || prev.city
+            state: TIRUNELVELI_STATE,
+            district: TIRUNELVELI_DISTRICT,
+            area: prev.area || postOffice.Name || ''
           }));
-          toast.success("Location auto-filled from pincode!");
+          toast.success("Tirunelveli pincode verified!");
         } else {
           toast.error("Invalid pincode or not found.");
         }
@@ -650,12 +687,12 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       if (checkoutAddressFields.street) parts.push(`Street: ${checkoutAddressFields.street}`);
       if (checkoutAddressFields.area) parts.push(`Area/Locality: ${checkoutAddressFields.area}`);
       if (checkoutAddressFields.landmark) parts.push(`Landmark: ${checkoutAddressFields.landmark}`);
-      if (checkoutAddressFields.district) parts.push(`District/City: ${checkoutAddressFields.district}`);
-      if (checkoutAddressFields.state) parts.push(`State: ${checkoutAddressFields.state}`);
+      parts.push(`District: ${TIRUNELVELI_DISTRICT}`);
+      parts.push(`State: ${TIRUNELVELI_STATE}`);
       if (checkoutAddressFields.pincode) parts.push(`Pincode: ${checkoutAddressFields.pincode}`);
       if (checkoutAddressFields.addressType) parts.push(`Address Type: ${checkoutAddressFields.addressType}`);
       if (checkoutAddressFields.instructions) parts.push(`Instructions: ${checkoutAddressFields.instructions}`);
-      
+
       setDeliveryAddress(parts.join('\n'));
     }
   }, [checkoutAddressFields, useStructuredAddress]);
@@ -906,11 +943,21 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       async (position) => {
         try {
           const { latitude, longitude } = position.coords;
+          if (!isTirunelveliCoordinates(latitude, longitude)) {
+            toast.error("Sorry! Orders & delivery are available only inside Tirunelveli.");
+            return;
+          }
           const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
           const data = await res.json();
           if (data && data.display_name) {
             setDeliveryAddress(data.display_name);
-            setCheckoutAddressFields(prev => ({...prev, mapsLink: `https://maps.google.com/?q=${latitude},${longitude}`}));
+            setCheckoutAddressFields(prev => ({
+              ...prev,
+              district: TIRUNELVELI_DISTRICT,
+              state: TIRUNELVELI_STATE,
+              mapsLink: `https://maps.google.com/?q=${latitude},${longitude}`
+            }));
+            toast.success("Tirunelveli location pinned!");
           } else {
             toast.error("Could not fetch address details.");
           }
@@ -1925,10 +1972,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       if (!validateAddress()) {
         return false;
       }
-      if (distance !== null && distance > 5) {
-        setCheckoutError(t.tooFarError);
-        return false;
-      }
     }
 
     setCheckoutError('');
@@ -1946,6 +1989,10 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           (savedAddresses.length > 0 && typeof deliveryAddress === 'string' && savedAddresses.find(a => `${a.fullName} - ${a.mobile}\n${a.houseNo}, ${a.street}\n${a.city}, ${a.state} - ${a.pincode}` === deliveryAddress))
           || (useStructuredAddress ? {
             addressText: deliveryAddress,
+            district: TIRUNELVELI_DISTRICT,
+            state: TIRUNELVELI_STATE,
+            area: checkoutAddressFields.area,
+            pincode: checkoutAddressFields.pincode,
             mapsLink: checkoutAddressFields.mapsLink
           } : deliveryAddress)
         ) : null,
@@ -2005,11 +2052,6 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
     if (deliveryMethod === 'home') {
       if (!validateAddress()) {
-        return;
-      }
-      if (distance !== null && distance > 5) {
-        toast.error("Delivery unavailable for locations beyond 5KM radius!");
-        setCheckoutError(t.tooFarError);
         return;
       }
     }
@@ -2077,6 +2119,10 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           (savedAddresses.length > 0 && typeof deliveryAddress === 'string' && savedAddresses.find(a => `${a.fullName} - ${a.mobile}\n${a.houseNo}, ${a.street}\n${a.city}, ${a.state} - ${a.pincode}` === deliveryAddress))
           || (useStructuredAddress ? {
             addressText: deliveryAddress,
+            district: TIRUNELVELI_DISTRICT,
+            state: TIRUNELVELI_STATE,
+            area: checkoutAddressFields.area,
+            pincode: checkoutAddressFields.pincode,
             mapsLink: checkoutAddressFields.mapsLink
           } : deliveryAddress)
         ) : null,
@@ -2249,14 +2295,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     }
 
     if (deliveryMethod === 'home') {
-      if (!deliveryAddress.trim()) {
-        setCheckoutError(t.enterAddress);
-        toast.error(t.enterAddress);
-        return;
-      }
-      if (distance !== null && distance > 5) {
-        setCheckoutError(t.tooFarError);
-        toast.error(t.tooFarError);
+      if (!validateAddress()) {
         return;
       }
     }
@@ -3626,50 +3665,58 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                                       placeholder="e.g. Kottikulam Road"
                                     />
                                   </div>
+                                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-2 text-xs font-bold text-emerald-800">
+                                    <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    <span>Delivery Available Only Inside Tirunelveli (Guaranteed Delivery across Tirunelveli)</span>
+                                  </div>
                                   <div className="flex gap-3">
                                     <div className="flex-1">
-                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">Area / Landmark *</label>
+                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">Area in Tirunelveli *</label>
                                       <input 
                                         type="text" 
+                                        list="tirunelveli-areas-list"
                                         value={checkoutAddressFields.area}
                                         onChange={e => { setCheckoutAddressFields(prev => ({...prev, area: e.target.value})); setAddressErrors(prev => ({...prev, area: false})); }}
                                         className={`w-full bg-stone-50 border ${addressErrors.area ? 'border-red-500' : 'border-neutral-200'} rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-gold-500`}
-                                        placeholder="e.g. Melapalayam"
+                                        placeholder="e.g. Melapalayam, Palayamkottai"
                                       />
+                                      <datalist id="tirunelveli-areas-list">
+                                        {TIRUNELVELI_AREAS.map(areaName => (
+                                          <option key={areaName} value={areaName} />
+                                        ))}
+                                      </datalist>
                                     </div>
                                     <div className="flex-1">
-                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">City / District *</label>
+                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">District *</label>
                                       <input 
                                         type="text" 
-                                        value={checkoutAddressFields.district}
-                                        onChange={e => { setCheckoutAddressFields(prev => ({...prev, district: e.target.value})); setAddressErrors(prev => ({...prev, district: false})); }}
-                                        className={`w-full bg-stone-50 border ${addressErrors.district ? 'border-red-500' : 'border-neutral-200'} rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-gold-500`}
-                                        placeholder="e.g. Tirunelveli"
+                                        value={TIRUNELVELI_DISTRICT}
+                                        readOnly
+                                        className="w-full bg-emerald-50/70 border border-emerald-200 rounded-lg py-2 px-3 text-sm font-bold text-emerald-900 cursor-not-allowed outline-none"
                                       />
                                     </div>
                                   </div>
                                   <div className="flex gap-3">
                                     <div className="flex-1 relative">
-                                       <label className="text-[10px] font-bold text-neutral-500 uppercase">Pincode / Zipcode *</label>
+                                       <label className="text-[10px] font-bold text-neutral-500 uppercase">Tirunelveli Pincode *</label>
                                        <input 
                                          type="text" 
                                          value={checkoutAddressFields.pincode}
                                          onChange={handleCheckoutPincodeChange}
                                          maxLength={6}
                                          className={`w-full bg-stone-50 border ${addressErrors.pincode ? 'border-red-500' : 'border-neutral-200'} rounded-lg py-3 px-4 text-sm focus:outline-none focus:ring-1 focus:ring-gold-500`}
-                                         placeholder="Enter your pincode"
+                                         placeholder="e.g. 627005"
                                        />
                                        {isFetchingCheckoutPincode && <div className="absolute right-3 top-8 w-4 h-4 border-2 border-gold-500 border-t-transparent rounded-full animate-spin"></div>}
                                      </div>
                                     <div className="flex-1">
-                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">Country *</label>
-                                      <select 
-                                        value={checkoutAddressFields.country}
-                                        onChange={e => { setCheckoutAddressFields(prev => ({...prev, country: e.target.value})); }}
-                                        className="w-full bg-stone-50 border border-neutral-200 rounded-lg py-3 px-4 text-sm focus:outline-none focus:ring-1 focus:ring-gold-500 appearance-none"
-                                      >
-                                        <option value="India">India</option>
-                                      </select>
+                                      <label className="text-[10px] font-bold text-neutral-500 uppercase">State *</label>
+                                      <input
+                                        type="text"
+                                        value={TIRUNELVELI_STATE}
+                                        readOnly
+                                        className="w-full bg-emerald-50/70 border border-emerald-200 rounded-lg py-3 px-4 text-sm font-bold text-emerald-900 cursor-not-allowed outline-none"
+                                      />
                                     </div>
                                   </div>
                                   <div>
@@ -3733,17 +3780,23 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                           {(() => {
                             const isLoggedIn = !!(customerToken || isPhoneVerified);
                             const hasMapPinned = !!checkoutAddressFields.mapsLink;
-                            const hasAddressFields = checkoutAddressFields.name.trim() && checkoutAddressFields.doorNo.trim() && checkoutAddressFields.street.trim() && checkoutAddressFields.area.trim() && checkoutAddressFields.district.trim() && checkoutAddressFields.pincode.trim();
-                            const isAddressReady = deliveryMethod === 'pickup' || (!useStructuredAddress && deliveryAddress.trim()) || (useStructuredAddress && hasMapPinned && hasAddressFields);
+                            const isPinValid = isTirunelveliPincode(checkoutAddressFields.pincode);
+                            const hasAddressFields = checkoutAddressFields.name.trim() && checkoutAddressFields.doorNo.trim() && checkoutAddressFields.street.trim() && checkoutAddressFields.area.trim() && isPinValid;
+                            const savedValidCheck = !useStructuredAddress && deliveryAddress.trim()
+                              ? validateTirunelveliShippingAddress(deliveryAddress, 'home')
+                              : { valid: true };
+                            const isAddressReady = deliveryMethod === 'pickup' || (!useStructuredAddress && deliveryAddress.trim() && savedValidCheck.valid) || (useStructuredAddress && hasMapPinned && hasAddressFields);
                             const isCartReady = cart.length > 0;
                             const isPayReady = isLoggedIn && isAddressReady && isCartReady && !isCheckoutProcessing;
                             
                             let disabledReason = '';
                             if (!isCartReady) disabledReason = 'Add items to cart first';
                             else if (!isLoggedIn) disabledReason = 'Please login to place order';
-                            else if (deliveryMethod === 'home' && useStructuredAddress && !hasMapPinned) disabledReason = '📍 Pin your delivery location on map first';
-                            else if (deliveryMethod === 'home' && useStructuredAddress && (!checkoutAddressFields.doorNo.trim() || !checkoutAddressFields.street.trim() || !checkoutAddressFields.district.trim() || !checkoutAddressFields.pincode.trim())) disabledReason = 'Fill all address fields (Door No, Street, District, Pincode)';
-                            else if (deliveryMethod === 'home' && !useStructuredAddress && !deliveryAddress.trim()) disabledReason = 'Select a delivery address';
+                            else if (deliveryMethod === 'home' && useStructuredAddress && !hasMapPinned) disabledReason = '📍 Pin your Tirunelveli delivery location on map first';
+                            else if (deliveryMethod === 'home' && useStructuredAddress && checkoutAddressFields.pincode.trim().length === 6 && !isPinValid) disabledReason = 'Orders & Delivery available only inside Tirunelveli (enter valid 627xxx pincode)';
+                            else if (deliveryMethod === 'home' && useStructuredAddress && (!checkoutAddressFields.doorNo.trim() || !checkoutAddressFields.street.trim() || !checkoutAddressFields.area.trim() || !isPinValid)) disabledReason = 'Fill all Tirunelveli address fields (Door No, Street, Area, 627xxx Pincode)';
+                            else if (deliveryMethod === 'home' && !useStructuredAddress && !deliveryAddress.trim()) disabledReason = 'Select a Tirunelveli delivery address';
+                            else if (deliveryMethod === 'home' && !useStructuredAddress && !savedValidCheck.valid) disabledReason = savedValidCheck.reason || 'Delivery available only inside Tirunelveli';
                             
                             return (
                               <div className="space-y-2">
@@ -4196,7 +4249,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                          ) : (
                            <>
                              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-gold-600 shrink-0" /> Genuine quality {selectedProduct.category} from Rappani Store</li>
-                             <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-gold-600 shrink-0" /> Shop Pickup & 5KM Local Delivery available</li>
+                             <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-gold-600 shrink-0" /> Shop Pickup & Guaranteed Tirunelveli Home Delivery available</li>
                              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-gold-600 shrink-0" /> Instant WhatsApp order assistance</li>
                            </>
                          )}
@@ -4759,11 +4812,17 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
 
       {showLocationMap === 'checkout' && (
         <LocationMap 
+          restrictToTirunelveli
           onCancel={() => goBackOneStep(() => setShowLocationMap(null))}
           onConfirm={(address, lat, lng) => {
             setDeliveryAddress(address);
             if (lat && lng) {
-              setCheckoutAddressFields(prev => ({...prev, mapsLink: `https://maps.google.com/?q=${lat},${lng}`}));
+              setCheckoutAddressFields(prev => ({
+                ...prev,
+                district: TIRUNELVELI_DISTRICT,
+                state: TIRUNELVELI_STATE,
+                mapsLink: `https://maps.google.com/?q=${lat},${lng}`
+              }));
             }
             goBackOneStep(() => setShowLocationMap(null));
           }}
@@ -4771,6 +4830,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       )}
       {showLocationMap === 'account' && (
         <LocationMap 
+          restrictToTirunelveli
           onCancel={() => goBackOneStep(() => setShowLocationMap(null))}
           onConfirm={(address, lat, lng) => {
             let finalAddress = address;

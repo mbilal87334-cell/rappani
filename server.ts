@@ -14,6 +14,7 @@ import { CloudinaryStorage } from "multer-storage-cloudinary";
 import Razorpay from "razorpay";
 import crypto from "crypto";
 import { connectToWhatsApp, waQrCode, isWaConnected, waStatus, waLastError, waConnectedPhone, waConnectedName, resetWhatsAppSession, disconnectWhatsAppSession, shutdownWhatsAppBot, requestWhatsAppPairingCode, sendWhatsAppMessage } from "./whatsappBot";
+import { validateTirunelveliShippingAddress } from "./src/utils/tirunelveli";
 
 dotenv.config();
 
@@ -731,6 +732,14 @@ async function startServer() {
   app.put("/api/user/addresses", authenticateToken, async (req: any, res) => {
     try {
       const { addresses } = req.body;
+      if (Array.isArray(addresses)) {
+        for (const addr of addresses) {
+          const check = validateTirunelveliShippingAddress(addr, 'home');
+          if (!check.valid) {
+            return res.status(400).json({ success: false, error: check.reason || "Addresses must be inside Tirunelveli." });
+          }
+        }
+      }
       const user = await User.findByIdAndUpdate(req.user.id, { addresses }, { new: true });
       res.json({ success: true, addresses: user?.addresses });
     } catch (err) {
@@ -1193,10 +1202,17 @@ async function startServer() {
   app.post("/api/checkout", async (req, res) => {
     try {
       console.log(`[SERVER] Checkout hit. Body:`, JSON.stringify(req.body));
-      const { customerName, customerPhone, items, totalAmount, paymentMethod, utrNumber, couponCode, discountAmount, userId, shippingAddress } = req.body;
+      const { customerName, customerPhone, items, totalAmount, paymentMethod, deliveryMethod, utrNumber, couponCode, discountAmount, userId, shippingAddress } = req.body;
 
       if (!customerName || !customerPhone || !items || !totalAmount || !paymentMethod) {
         return res.status(400).json({ success: false, error: "Missing required fields" });
+      }
+
+      if (deliveryMethod === 'home' || shippingAddress) {
+        const deliveryCheck = validateTirunelveliShippingAddress(shippingAddress, deliveryMethod || 'home');
+        if (!deliveryCheck.valid) {
+          return res.status(400).json({ success: false, error: deliveryCheck.reason || "Orders & delivery are available only inside Tirunelveli." });
+        }
       }
 
 
