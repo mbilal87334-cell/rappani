@@ -179,6 +179,11 @@ const deliverySettingsSchema = new mongoose.Schema(
         environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
         supportsCod: { type: Boolean, default: false },
       },
+      shiprocket: {
+        enabled: { type: Boolean, default: false },
+        environment: { type: String, enum: ['sandbox', 'production'], default: 'production' },
+        supportsCod: { type: Boolean, default: false },
+      },
       rapido: {
         enabled: { type: Boolean, default: false },
         environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },

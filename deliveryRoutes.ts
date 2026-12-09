@@ -406,7 +406,7 @@ export function registerDeliveryRoutes(
         ).length,
         completedDeliveries: tasks.filter((t: any) => t.status === 'Delivered').length,
         cancelledDeliveries: tasks.filter((t: any) => ['Cancelled', 'Delivery Failed'].includes(t.status)).length,
-        externalCount: tasks.filter((t: any) => ['porter', 'rapido', 'custom', 'demo_external'].includes(t.provider)).length,
+        externalCount: tasks.filter((t: any) => ['shiprocket', 'porter', 'rapido', 'custom', 'demo_external'].includes(t.provider)).length,
         ownCount: tasks.filter((t: any) => t.provider === 'internal').length,
       };
 

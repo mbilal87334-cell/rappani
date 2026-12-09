@@ -286,7 +286,7 @@ async function attemptExternalBooking(task: any, settings: any): Promise<{
 }> {
   const errors: string[] = [];
   const providersCfg = settings?.providers || {};
-  const enabledKeys = ['porter', 'rapido'].filter((k) => providersCfg[k]?.enabled);
+  const enabledKeys = ['shiprocket', 'porter', 'rapido'].filter((k) => providersCfg[k]?.enabled);
 
   if (enabledKeys.length === 0 && !settings?.demoModeEnabled) {
     return { success: false, errors: ['No external delivery provider enabled'] };
@@ -438,7 +438,7 @@ export async function dispatchDeliveryTask(taskOrOrderId: string): Promise<any> 
     }
 
     // Optional DEMO external booking ONLY when Demo Mode enabled and external provider enabled
-    if (settings.demoModeEnabled && (settings.providers?.porter?.enabled || settings.providers?.rapido?.enabled)) {
+    if (settings.demoModeEnabled && (settings.providers?.shiprocket?.enabled || settings.providers?.porter?.enabled || settings.providers?.rapido?.enabled)) {
       const demoExt = createDemoExternalBooking({
         orderId: task.orderId,
         taskId: task.id,
