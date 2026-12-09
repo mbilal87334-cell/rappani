@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Razorpay from 'razorpay';
 import { validateTirunelveliShippingAddress } from './src/utils/tirunelveli';
+import { computeEffectiveDeliveryFee } from './deliveryDistance';
 import {
   formatWhatsAppPhone,
   normalizeMobile10,
@@ -69,13 +70,23 @@ function effectivePrice(p: any): number {
   return dp > 0 && dp < price ? dp : price;
 }
 
-async function getDeliveryChargeAmount(): Promise<number> {
+async function getDeliveryPricingConfig(): Promise<{ deliveryCharge: number; freeDeliveryAbove: number }> {
   try {
-    const doc: any = await m('Setting').findOne({ key: 'delivery_charge' }).lean();
-    const parsed = Number(doc?.value);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30;
+    const [chargeDoc, freeDoc]: any[] = await Promise.all([
+      m('Setting').findOne({ key: 'delivery_charge' }).lean().catch(() => null),
+      m('Setting').findOne({ key: 'free_delivery_min_order' }).lean().catch(() => null),
+    ]);
+    const parsedCharge = Number(chargeDoc?.value);
+    const parsedFree = Number(freeDoc?.value);
+    return {
+      deliveryCharge: Number.isFinite(parsedCharge) && parsedCharge >= 0 ? Math.round(parsedCharge) : 30,
+      freeDeliveryAbove:
+        freeDoc?.value !== undefined && String(freeDoc.value).trim() !== '' && Number.isFinite(parsedFree) && parsedFree >= 0
+          ? Math.round(parsedFree)
+          : 0,
+    };
   } catch {
-    return 30;
+    return { deliveryCharge: 30, freeDeliveryAbove: 0 };
   }
 }
 
@@ -606,7 +617,7 @@ async function addProductToCart(conv: any, productId: string, qty: number, chann
 
 async function computeCartTotals(conv: any) {
   const deliveryMethod = conv.draftOrder?.deliveryMethod || 'Home Delivery';
-  const baseDelivery = deliveryMethod === 'Store Pickup' ? 0 : await getDeliveryChargeAmount();
+  const pricing = await getDeliveryPricingConfig();
   const subtotal = (conv.cart || []).reduce(
     (sum: number, item: any) => sum + Number(item.effectivePrice || 0) * Number(item.quantity || 1),
     0
@@ -632,7 +643,12 @@ async function computeCartTotals(conv: any) {
     }
   }
 
-  const deliveryCharge = subtotal > 0 ? baseDelivery : 0; // Calculated strictly ONCE per order
+  const deliveryCharge = computeEffectiveDeliveryFee({
+    orderAmount: subtotal,
+    baseDeliveryCharge: pricing.deliveryCharge,
+    freeDeliveryAbove: pricing.freeDeliveryAbove,
+    deliveryMethod,
+  });
   const total = Math.max(0, subtotal - discount + deliveryCharge);
   return { subtotal, discount, validCouponCode, deliveryCharge, total };
 }
@@ -1202,7 +1218,7 @@ async function createOrderRequestRecord(
 // ---------- DATABASE-GROUNDED GEMINI AI ASSISTANT ----------
 
 async function buildGroundedStoreContext(conv: any, userMessage: string) {
-  const deliveryCharge = await getDeliveryChargeAmount();
+  const pricing = await getDeliveryPricingConfig();
   const shops: any[] = await m('Shop')
     .find({ status: { $ne: 'inactive' } })
     .select('id name location openingTime closingTime isOpen phone')
@@ -1257,7 +1273,8 @@ async function buildGroundedStoreContext(conv: any, userMessage: string) {
   return {
     storeName: 'Rappani Store',
     deliveryArea: 'Tirunelveli District only (627xxx pincodes) or Store Pickup',
-    deliveryChargeOncePerOrderINR: deliveryCharge,
+    deliveryChargeOncePerOrderINR: pricing.deliveryCharge,
+    freeDeliveryAboveINR: pricing.freeDeliveryAbove,
     shops: shops.map((s) => ({
       name: s.name,
       location: s.location,
@@ -1372,8 +1389,8 @@ async function handleAiOrSupport(conv: any, text: string, channel: 'cloud' | 'ba
     fallbackLines.push(
       tr(
         lang,
-        `Rappani Store serves Tirunelveli District (627xxx) with a single delivery fee of ₹${context.deliveryChargeOncePerOrderINR} per order.`,
-        `ரப்பானி ஸ்டோர் திருநெல்வேலி மாவட்டத்திற்கு (₹${context.deliveryChargeOncePerOrderINR} டெலிவரி கட்டணம்) சேவை வழங்குகிறது.`
+        `Rappani Store serves Tirunelveli District (627xxx) with a delivery fee of ₹${context.deliveryChargeOncePerOrderINR} per order${context.freeDeliveryAboveINR > 0 ? ` (FREE delivery on orders ₹${context.freeDeliveryAboveINR} and above)` : ''}.`,
+        `ரப்பானி ஸ்டோர் திருநெல்வேலி மாவட்டத்திற்கு (₹${context.deliveryChargeOncePerOrderINR} டெலிவரி கட்டணம்${context.freeDeliveryAboveINR > 0 ? `, ₹${context.freeDeliveryAboveINR}+ ஆர்டர்களுக்கு இலவச டெலிவரி` : ''}) சேவை வழங்குகிறது.`
       )
     );
   }

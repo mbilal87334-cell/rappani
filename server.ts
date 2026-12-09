@@ -856,6 +856,17 @@ async function startServer() {
         return res.status(403).json({ success: false, error: "Cannot modify this setting" });
       }
       await Setting.updateOne({ key }, { value }, { upsert: true });
+      // Keep DeliverySettings global rules synchronized with Website Settings
+      const DeliverySettingsModel = mongoose.models.DeliverySettings;
+      if (DeliverySettingsModel && (key === 'delivery_charge' || key === 'free_delivery_min_order')) {
+        const cleanVal = Math.max(0, Math.round(Number(value) || 0));
+        const field = key === 'delivery_charge' ? 'defaultDeliveryCharge' : 'freeDeliveryAbove';
+        await DeliverySettingsModel.updateOne(
+          { key: 'global' },
+          { $set: { [field]: cleanVal } },
+          { upsert: true }
+        ).catch(() => null);
+      }
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: "Server error" });

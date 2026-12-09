@@ -89,13 +89,24 @@ export function registerDeliveryRoutes(
 
   app.post('/api/delivery/check-serviceability', async (req, res) => {
     try {
-      const { shopId, shippingAddress, items } = req.body || {};
+      const { shopId, shippingAddress, items, orderAmount } = req.body || {};
       const resolvedShopId =
         shopId || items?.[0]?.product?.shopId || items?.[0]?.product?.storeId || 'main-shop';
+      const computedItemsAmount =
+        orderAmount !== undefined
+          ? Number(orderAmount)
+          : Array.isArray(items) && items.length > 0
+          ? items.reduce((sum: number, i: any) => {
+              const p = Number(i?.product?.price ?? i?.effectivePrice ?? i?.price ?? 0);
+              const q = Math.max(1, Number(i?.quantity || 1));
+              return sum + p * q;
+            }, 0)
+          : undefined;
       const result = await evaluateDeliveryServiceability({
         shopId: resolvedShopId,
         shippingAddress,
         allowGeocode: true,
+        orderAmount: computedItemsAmount,
       });
       res.json({ success: true, ...result });
     } catch (err: any) {
@@ -607,6 +618,7 @@ export function registerDeliveryRoutes(
         for (const f of [
           'radiusKm',
           'defaultDeliveryCharge',
+          'freeDeliveryAbove',
           'ownDeliveryEnabled',
           'priorityMode',
           'autoAssignEnabled',
@@ -658,11 +670,18 @@ export function registerDeliveryRoutes(
         }
       }
 
-      // Sync Website Settings delivery_charge when global charge updated
+      // Sync Website Settings delivery_charge & free_delivery_min_order when global rules updated
       if (!isShopAdmin && req.body?.defaultDeliveryCharge !== undefined && Setting) {
         await Setting.updateOne(
           { key: 'delivery_charge' },
-          { $set: { value: String(Math.max(0, Number(req.body.defaultDeliveryCharge) || 0)) } },
+          { $set: { value: String(Math.max(0, Math.round(Number(req.body.defaultDeliveryCharge) || 0))) } },
+          { upsert: true }
+        );
+      }
+      if (!isShopAdmin && req.body?.freeDeliveryAbove !== undefined && Setting) {
+        await Setting.updateOne(
+          { key: 'free_delivery_min_order' },
+          { $set: { value: String(Math.max(0, Math.round(Number(req.body.freeDeliveryAbove) || 0))) } },
           { upsert: true }
         );
       }

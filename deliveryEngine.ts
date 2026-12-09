@@ -540,10 +540,19 @@ export async function createOrSyncDeliveryTaskForOrder(
 
   const shopId = order.shopIds?.[0] || 'main-shop';
   const pickup = await resolveShopPickupLocation(shopId);
+  const itemsSubtotal =
+    Array.isArray(order.items) && order.items.length > 0
+      ? order.items.reduce((sum: number, i: any) => {
+          const unitPrice = Number(i?.product?.price ?? i?.effectivePrice ?? i?.price ?? 0);
+          const qty = Math.max(1, Number(i?.quantity || 1));
+          return sum + unitPrice * qty;
+        }, 0)
+      : Number(order.totalAmount || 0);
   const serviceability = await evaluateDeliveryServiceability({
     shopId,
     shippingAddress: order.shippingAddress,
     allowGeocode: true,
+    orderAmount: itemsSubtotal,
   });
 
   const addrText =

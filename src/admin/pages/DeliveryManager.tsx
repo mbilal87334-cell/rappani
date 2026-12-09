@@ -131,6 +131,7 @@ export default function DeliveryManager() {
   const DEFAULT_SETTINGS_FORM = {
     radiusKm: 10,
     defaultDeliveryCharge: 30,
+    freeDeliveryAbove: 0,
     ownDeliveryEnabled: true,
     priorityMode: 'external_first',
     autoAssignEnabled: true,
@@ -928,7 +929,7 @@ export default function DeliveryManager() {
         <form onSubmit={handleSaveSettings} className="space-y-6">
           <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
             <h2 className="font-semibold text-gray-900">Hybrid Radius, Priority &amp; Demo Controls</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Delivery Radius (KM)</label>
                 <input
@@ -950,6 +951,18 @@ export default function DeliveryManager() {
                   onChange={(e) => setSettingsForm({ ...settingsForm, defaultDeliveryCharge: Number(e.target.value) })}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Free Delivery Above Order (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="e.g. 200 or 300"
+                  value={settingsForm.freeDeliveryAbove ?? 0}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, freeDeliveryAbove: Number(e.target.value) })}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg"
+                />
+                <p className="text-[11px] text-gray-400 mt-1">0 = always charge; e.g. 200 = free on ₹200+</p>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Booking Timeout (Seconds)</label>

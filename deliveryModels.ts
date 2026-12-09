@@ -161,6 +161,7 @@ const deliverySettingsSchema = new mongoose.Schema(
     radiusKm: { type: Number, default: 10, min: 0.5, max: 100 },
     migratedTo10Km: { type: Boolean, default: false },
     defaultDeliveryCharge: { type: Number, default: 30, min: 0 },
+    freeDeliveryAbove: { type: Number, default: 0, min: 0 },
     ownDeliveryEnabled: { type: Boolean, default: true },
     priorityMode: {
       type: String,
@@ -255,7 +256,7 @@ export async function ensureDeliveryDefaults(): Promise<void> {
 
 export async function getEffectiveDeliverySettings(shopId?: string): Promise<any> {
   await ensureDeliveryDefaults();
-  const [globalDoc, shopDoc, settingCharge] = await Promise.all([
+  const [globalDoc, shopDoc, settingCharge, settingFreeAbove] = await Promise.all([
     DeliverySettings.findOne({ key: 'global' }).lean().catch(() => null),
     shopId && shopId !== 'main-shop'
       ? DeliverySettings.findOne({ key: `shop:${shopId}` }).lean().catch(() => null)
@@ -263,12 +264,16 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
     mongoose.models.Setting
       ? mongoose.models.Setting.findOne({ key: 'delivery_charge' }).lean().catch(() => null)
       : Promise.resolve(null),
+    mongoose.models.Setting
+      ? mongoose.models.Setting.findOne({ key: 'free_delivery_min_order' }).lean().catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const g: any = globalDoc || {
     key: 'global',
     radiusKm: 10,
     defaultDeliveryCharge: 30,
+    freeDeliveryAbove: 0,
     ownDeliveryEnabled: true,
     priorityMode: 'external_first',
     autoAssignEnabled: true,
@@ -291,8 +296,17 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
       ? websiteCharge
       : Number(g.defaultDeliveryCharge ?? 30);
 
+  const websiteFreeAbove = Number((settingFreeAbove as any)?.value);
+  const freeDeliveryAbove =
+    (settingFreeAbove as any)?.value !== undefined &&
+    String((settingFreeAbove as any)?.value).trim() !== '' &&
+    Number.isFinite(websiteFreeAbove) &&
+    websiteFreeAbove >= 0
+      ? Math.round(websiteFreeAbove)
+      : Math.max(0, Math.round(Number(g.freeDeliveryAbove ?? 0)));
+
   if (!shopDoc) {
-    return { ...g, defaultDeliveryCharge: charge };
+    return { ...g, defaultDeliveryCharge: charge, freeDeliveryAbove };
   }
 
   return {
@@ -300,6 +314,7 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
     ...shopDoc,
     radiusKm: Number((shopDoc as any).radiusKm || g.radiusKm || 10),
     defaultDeliveryCharge: charge,
+    freeDeliveryAbove,
     providers: g.providers,
   };
 }

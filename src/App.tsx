@@ -1879,7 +1879,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   };
 
   const cartTotalAmount = Math.round(cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0));
-  // Use the Admin Panel -> Website Settings delivery charge for Home Delivery orders
+  // Use the Admin Panel -> Website Settings delivery charge & free-delivery threshold for Home Delivery orders
   const parsedSettingDeliveryCharge = Number(settings.delivery_charge);
   const configuredDeliveryCharge =
     settings.delivery_charge !== undefined &&
@@ -1888,8 +1888,17 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     parsedSettingDeliveryCharge >= 0
       ? Math.round(parsedSettingDeliveryCharge)
       : 30;
+  const parsedFreeDeliveryMin = Number(settings.free_delivery_min_order);
+  const freeDeliveryMinOrder =
+    settings.free_delivery_min_order !== undefined &&
+    String(settings.free_delivery_min_order).trim() !== '' &&
+    Number.isFinite(parsedFreeDeliveryMin) &&
+    parsedFreeDeliveryMin > 0
+      ? Math.round(parsedFreeDeliveryMin)
+      : 0;
+  const qualifiesForFreeDelivery = freeDeliveryMinOrder > 0 && cartTotalAmount >= freeDeliveryMinOrder;
   const deliveryFee = (deliveryMethod === 'home' && cart.length > 0)
-    ? configuredDeliveryCharge
+    ? (qualifiesForFreeDelivery ? 0 : configuredDeliveryCharge)
     : 0;
   const rawDiscount = appliedCoupon ? Math.round(cartTotalAmount * (appliedCoupon.discountPercent / 100)) : 0;
   const discountAmount = (appliedCoupon && appliedCoupon.maxDiscount && rawDiscount > appliedCoupon.maxDiscount)
@@ -3408,10 +3417,28 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                          <span>Items Total</span>
                          <span className="font-bold text-primary">₹{cartTotalAmount}</span>
                        </div>
-                       <div className="flex justify-between text-sm text-neutral-500 mb-4">
+                       <div className="flex justify-between text-sm text-neutral-500 mb-2">
                          <span>Delivery Fee</span>
-                         <span className="font-bold text-gold-600">{deliveryFee === 0 ? 'Free' : `₹${deliveryFee}`}</span>
+                         <span className="font-bold text-gold-600">
+                           {deliveryFee === 0 ? (
+                             <>
+                               {qualifiesForFreeDelivery && configuredDeliveryCharge > 0 && (
+                                 <span className="line-through text-neutral-400 font-normal mr-1.5">₹{configuredDeliveryCharge}</span>
+                               )}
+                               Free
+                             </>
+                           ) : (
+                             `₹${deliveryFee}`
+                           )}
+                         </span>
                        </div>
+                       {deliveryMethod === 'home' && configuredDeliveryCharge > 0 && freeDeliveryMinOrder > 0 && cartTotalAmount > 0 && (
+                         <div className={`text-xs font-medium px-2.5 py-1.5 rounded-lg mb-3 ${qualifiesForFreeDelivery ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                           {qualifiesForFreeDelivery
+                             ? `🎉 Free Delivery applied on orders ₹${freeDeliveryMinOrder}+`
+                             : `Add ₹${freeDeliveryMinOrder - cartTotalAmount} more for FREE Delivery (Orders ₹${freeDeliveryMinOrder}+)`}
+                         </div>
+                       )}
                         {appliedCoupon && (
                           <div className="flex justify-between text-green-600 font-medium pb-2">
                             <span>Discount ({appliedCoupon.discountPercent}%)</span>
@@ -3494,7 +3521,11 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                             <span className="text-2xl">🚚</span>
                             <span>Home Delivery</span>
                             <span className="text-[10px] font-normal text-neutral-400">
-                              {configuredDeliveryCharge === 0 ? 'Free Delivery' : `Delivery Fee: ₹${configuredDeliveryCharge}`}
+                              {configuredDeliveryCharge === 0 || qualifiesForFreeDelivery
+                                ? (qualifiesForFreeDelivery ? `Free (Orders ₹${freeDeliveryMinOrder}+)` : 'Free Delivery')
+                                : freeDeliveryMinOrder > 0
+                                ? `Fee: ₹${configuredDeliveryCharge} (Free ≥ ₹${freeDeliveryMinOrder})`
+                                : `Delivery Fee: ₹${configuredDeliveryCharge}`}
                             </span>
                           </button>
                         </div>

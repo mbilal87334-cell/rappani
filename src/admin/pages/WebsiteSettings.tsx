@@ -13,6 +13,11 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
   const [deliveryCharge, setDeliveryCharge] = useState(
     settings.delivery_charge !== undefined && settings.delivery_charge !== '' ? String(settings.delivery_charge) : '30'
   );
+  const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(
+    settings.free_delivery_min_order !== undefined && settings.free_delivery_min_order !== ''
+      ? String(settings.free_delivery_min_order)
+      : '0'
+  );
   const [showMap, setShowMap] = useState(false);
 
   useEffect(() => {
@@ -26,12 +31,17 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
     if (settings.delivery_charge !== undefined && settings.delivery_charge !== '') {
       setDeliveryCharge(String(settings.delivery_charge));
     }
+    if (settings.free_delivery_min_order !== undefined && settings.free_delivery_min_order !== '') {
+      setFreeDeliveryAbove(String(settings.free_delivery_min_order));
+    }
   }, [settings]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanDeliveryCharge = String(Math.max(0, Math.round(Number(deliveryCharge) || 0)));
+    const cleanFreeDeliveryAbove = String(Math.max(0, Math.round(Number(freeDeliveryAbove) || 0)));
     setDeliveryCharge(cleanDeliveryCharge);
+    setFreeDeliveryAbove(cleanFreeDeliveryAbove);
     try {
       await updateSetting('store_name', storeName);
       await updateSetting('store_tagline', storeTagline);
@@ -40,6 +50,7 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
       await updateSetting('store_address', storeAddress);
       await updateSetting('meta_description', metaDesc);
       await updateSetting('delivery_charge', cleanDeliveryCharge);
+      await updateSetting('free_delivery_min_order', cleanFreeDeliveryAbove);
       
       setSettings({
         ...settings,
@@ -49,7 +60,8 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
         admin_email: adminEmail,
         store_address: storeAddress,
         meta_description: metaDesc,
-        delivery_charge: cleanDeliveryCharge
+        delivery_charge: cleanDeliveryCharge,
+        free_delivery_min_order: cleanFreeDeliveryAbove
       });
       alert('Settings saved successfully!');
     } catch (err) {
@@ -85,7 +97,12 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">Home Delivery Charge (₹)</label>
                 <input type="number" min="0" value={deliveryCharge} onChange={(e) => setDeliveryCharge(e.target.value)} className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-md focus:bg-white focus:ring-2 focus:ring-gray-900 focus:border-gray-900 outline-none transition-all text-sm" placeholder="e.g. 30" />
-                <p className="text-xs text-gray-500 mt-1">Charged for Home Delivery orders at checkout (enter 0 for Free Delivery).</p>
+                <p className="text-xs text-gray-500 mt-1">Charged for Home Delivery orders below the Free Delivery threshold (enter 0 for always Free).</p>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Free Delivery Above Order (₹)</label>
+                <input type="number" min="0" value={freeDeliveryAbove} onChange={(e) => setFreeDeliveryAbove(e.target.value)} className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-md focus:bg-white focus:ring-2 focus:ring-gray-900 focus:border-gray-900 outline-none transition-all text-sm" placeholder="e.g. 200 or 300" />
+                <p className="text-xs text-gray-500 mt-1">Orders ≥ this amount get FREE delivery; orders below pay delivery charge (0 = always charge).</p>
               </div>
             </div>
           </div>

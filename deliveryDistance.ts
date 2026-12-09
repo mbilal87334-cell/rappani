@@ -24,9 +24,28 @@ export interface ServiceabilityResult {
   distanceMethod: 'google_road' | 'osrm_road' | 'haversine_estimate' | 'uncalculated';
   etaMinutes: number | null;
   deliveryCharge: number;
+  baseDeliveryCharge: number;
+  freeDeliveryAbove: number;
   pickup: PickupLocation | null;
   drop: LatLng | null;
   reason?: string;
+}
+
+export function computeEffectiveDeliveryFee(params: {
+  orderAmount: number;
+  baseDeliveryCharge: number;
+  freeDeliveryAbove: number;
+  deliveryMethod?: string;
+}): number {
+  if (params.deliveryMethod === 'pickup' || params.deliveryMethod === 'Store Pickup') return 0;
+  const orderAmt = Number(params.orderAmount || 0);
+  if (orderAmt <= 0) return 0;
+  const charge = Math.max(0, Math.round(Number(params.baseDeliveryCharge || 0)));
+  const threshold = Math.max(0, Math.round(Number(params.freeDeliveryAbove || 0)));
+  if (threshold > 0 && orderAmt >= threshold) {
+    return 0;
+  }
+  return charge;
 }
 
 export function haversineKm(a: LatLng, b: LatLng): number {
@@ -207,10 +226,20 @@ export async function evaluateDeliveryServiceability(params: {
   shopId?: string;
   shippingAddress: any;
   allowGeocode?: boolean;
+  orderAmount?: number;
 }): Promise<ServiceabilityResult> {
   const settings = await getEffectiveDeliverySettings(params.shopId);
   const radiusKm = Number(settings?.radiusKm || 10);
-  const deliveryCharge = Number(settings?.defaultDeliveryCharge ?? 30);
+  const baseDeliveryCharge = Math.max(0, Math.round(Number(settings?.defaultDeliveryCharge ?? 30)));
+  const freeDeliveryAbove = Math.max(0, Math.round(Number(settings?.freeDeliveryAbove ?? 0)));
+  const deliveryCharge =
+    params.orderAmount !== undefined
+      ? computeEffectiveDeliveryFee({
+          orderAmount: params.orderAmount,
+          baseDeliveryCharge,
+          freeDeliveryAbove,
+        })
+      : baseDeliveryCharge;
 
   const pickup = await resolveShopPickupLocation(params.shopId);
   if (!pickup) {
@@ -224,6 +253,8 @@ export async function evaluateDeliveryServiceability(params: {
       distanceMethod: 'uncalculated',
       etaMinutes: null,
       deliveryCharge,
+      baseDeliveryCharge,
+      freeDeliveryAbove,
       pickup: null,
       drop: null,
       reason:
@@ -246,6 +277,8 @@ export async function evaluateDeliveryServiceability(params: {
       distanceMethod: 'uncalculated',
       etaMinutes: null,
       deliveryCharge,
+      baseDeliveryCharge,
+      freeDeliveryAbove,
       pickup,
       drop: null,
       reason: `Please pin your delivery location on the map so we can verify the ${radiusKm} KM delivery radius.`,
@@ -265,6 +298,8 @@ export async function evaluateDeliveryServiceability(params: {
     distanceMethod: dist.method,
     etaMinutes: dist.etaMinutes,
     deliveryCharge,
+    baseDeliveryCharge,
+    freeDeliveryAbove,
     pickup,
     drop,
     reason: withinRadius
