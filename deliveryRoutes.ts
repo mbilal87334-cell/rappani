@@ -599,39 +599,67 @@ export function registerDeliveryRoutes(
       const Shop = mongoose.models.Shop;
       const Setting = mongoose.models.Setting;
       const isShopAdmin = req.user.role === 'shopadmin';
-
       const targetShopId = isShopAdmin ? req.user.shopId : req.body?.shopId || '';
-      const targetKey = targetShopId && targetShopId !== 'global' ? `shop:${targetShopId}` : 'global';
 
-      const allowed: any = {};
-      for (const f of [
-        'radiusKm',
-        'defaultDeliveryCharge',
-        'ownDeliveryEnabled',
-        'priorityMode',
-        'autoAssignEnabled',
-        'bookingTimeoutSeconds',
-        'fallbackToOwnOnExternalFail',
-        'demoModeEnabled',
-        'pickupLat',
-        'pickupLng',
-        'pickupAddress',
-      ]) {
-        if (req.body?.[f] !== undefined) allowed[f] = req.body[f];
+      // 1. Always persist global delivery rules & external providers onto key: 'global' for superadmin
+      if (!isShopAdmin) {
+        const globalUpdates: any = {};
+        for (const f of [
+          'radiusKm',
+          'defaultDeliveryCharge',
+          'ownDeliveryEnabled',
+          'priorityMode',
+          'autoAssignEnabled',
+          'bookingTimeoutSeconds',
+          'fallbackToOwnOnExternalFail',
+          'demoModeEnabled',
+        ]) {
+          if (req.body?.[f] !== undefined) globalUpdates[f] = req.body[f];
+        }
+        if (req.body?.providers) {
+          globalUpdates.providers = req.body.providers;
+        }
+        if (!targetShopId || targetShopId === 'global' || targetShopId === 'main-shop') {
+          for (const pf of ['pickupLat', 'pickupLng', 'pickupAddress']) {
+            if (req.body?.[pf] !== undefined) globalUpdates[pf] = req.body[pf];
+          }
+        }
+        await DeliverySettings.findOneAndUpdate(
+          { key: 'global' },
+          { $set: { ...globalUpdates, key: 'global', shopId: '' } },
+          { upsert: true, new: true }
+        );
       }
 
-      if (!isShopAdmin && req.body?.providers) {
-        allowed.providers = req.body.providers;
+      // 2. Persist shop-specific pickup settings & Shop coordinates
+      if (targetShopId && targetShopId !== 'global') {
+        const shopUpdates: any = {};
+        for (const f of ['pickupLat', 'pickupLng', 'pickupAddress', 'radiusKm']) {
+          if (req.body?.[f] !== undefined) shopUpdates[f] = req.body[f];
+        }
+        if (Object.keys(shopUpdates).length > 0) {
+          await DeliverySettings.findOneAndUpdate(
+            { key: `shop:${targetShopId}` },
+            { $set: { ...shopUpdates, key: `shop:${targetShopId}`, shopId: targetShopId } },
+            { upsert: true, new: true }
+          );
+        }
+        if (req.body?.pickupLat !== undefined && req.body?.pickupLng !== undefined && Shop) {
+          await Shop.updateOne(
+            { id: targetShopId },
+            {
+              $set: {
+                latitude: String(req.body.pickupLat),
+                longitude: String(req.body.pickupLng),
+                ...(req.body.pickupAddress ? { address: req.body.pickupAddress } : {}),
+              },
+            }
+          );
+        }
       }
-
-      const updated = await DeliverySettings.findOneAndUpdate(
-        { key: targetKey },
-        { $set: { ...allowed, key: targetKey, shopId: targetShopId || '' } },
-        { upsert: true, new: true }
-      ).lean();
 
       // Sync Website Settings delivery_charge when global charge updated
-      if (targetKey === 'global' && req.body?.defaultDeliveryCharge !== undefined && Setting) {
+      if (!isShopAdmin && req.body?.defaultDeliveryCharge !== undefined && Setting) {
         await Setting.updateOne(
           { key: 'delivery_charge' },
           { $set: { value: String(Math.max(0, Number(req.body.defaultDeliveryCharge) || 0)) } },
@@ -639,21 +667,8 @@ export function registerDeliveryRoutes(
         );
       }
 
-      // Sync Shop pickup latitude/longitude cleanly when pickup coords updated for a shop
-      if (targetShopId && req.body?.pickupLat !== undefined && req.body?.pickupLng !== undefined && Shop) {
-        await Shop.updateOne(
-          { id: targetShopId },
-          {
-            $set: {
-              latitude: String(req.body.pickupLat),
-              longitude: String(req.body.pickupLng),
-              ...(req.body.pickupAddress ? { address: req.body.pickupAddress } : {}),
-            },
-          }
-        );
-      }
-
-      res.json({ success: true, settings: updated });
+      const fresh = await getEffectiveDeliverySettings(isShopAdmin ? targetShopId : 'global');
+      res.json({ success: true, settings: fresh });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Failed to save settings' });
     }

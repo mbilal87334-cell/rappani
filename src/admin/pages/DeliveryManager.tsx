@@ -149,7 +149,7 @@ export default function DeliveryManager() {
 
   // Settings Form state (initialized with defaults so settings tab never stays blank)
   const [settingsForm, setSettingsForm] = useState<any>(DEFAULT_SETTINGS_FORM);
-  const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
+  const hasLoadedSettingsRef = React.useRef(false);
   const [dashboardError, setDashboardError] = useState<string>('');
   const [selectedPickupShopId, setSelectedPickupShopId] = useState<string>('main-shop');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -176,15 +176,22 @@ export default function DeliveryManager() {
     }
   };
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (forceSettingsSync = false) => {
     const { ok, status, data } = await apiJson('/admin/delivery/dashboard');
     if (ok && data?.success) {
       setDashboardError('');
       setDashboard(data);
       setRole(data.role || 'superadmin');
-      if (!hasLoadedSettings && data.settings) {
-        setSettingsForm({ ...DEFAULT_SETTINGS_FORM, ...data.settings });
-        setHasLoadedSettings(true);
+      if ((!hasLoadedSettingsRef.current || forceSettingsSync) && data.settings) {
+        setSettingsForm({
+          ...DEFAULT_SETTINGS_FORM,
+          ...data.settings,
+          providers: {
+            ...DEFAULT_SETTINGS_FORM.providers,
+            ...(data.settings.providers || {}),
+          },
+        });
+        hasLoadedSettingsRef.current = true;
       }
       if (data.shopId) {
         setSelectedPickupShopId(data.shopId);
@@ -349,21 +356,32 @@ export default function DeliveryManager() {
     }
   };
 
-  const handleSaveSettings = async (e?: React.FormEvent) => {
+  const handleSaveSettings = async (e?: React.FormEvent, overrideSettings?: any) => {
     if (e) e.preventDefault();
-    if (!settingsForm) return;
+    const payloadToSave = overrideSettings || settingsForm;
+    if (!payloadToSave) return;
     setSavingSettings(true);
     const { ok, data } = await apiJson('/admin/delivery/settings', {
       method: 'PUT',
       body: JSON.stringify({
-        ...settingsForm,
+        ...payloadToSave,
         shopId: selectedPickupShopId,
       }),
     });
     setSavingSettings(false);
     if (ok) {
-      toast.success('Delivery settings & pickup coordinates saved');
-      loadDashboard();
+      if (data?.settings) {
+        setSettingsForm({
+          ...DEFAULT_SETTINGS_FORM,
+          ...data.settings,
+          providers: {
+            ...DEFAULT_SETTINGS_FORM.providers,
+            ...(data.settings.providers || {}),
+          },
+        });
+      }
+      toast.success('Delivery settings & providers saved!');
+      loadDashboard(true);
     } else {
       toast.error(data.error || 'Failed to save settings');
     }
@@ -435,7 +453,7 @@ export default function DeliveryManager() {
             <Bike size={14} /> Rider Portal <ExternalLink size={12} />
           </a>
           <button
-            onClick={loadDashboard}
+            onClick={() => loadDashboard(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 shadow-sm"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
@@ -820,13 +838,15 @@ export default function DeliveryManager() {
                       type="checkbox"
                       checked={Boolean(localCfg.enabled)}
                       onChange={(e) => {
-                        setSettingsForm((prev: any) => ({
-                          ...prev,
+                        const updated = {
+                          ...settingsForm,
                           providers: {
-                            ...(prev?.providers || {}),
+                            ...(settingsForm?.providers || {}),
                             [prov.key]: { ...localCfg, enabled: e.target.checked },
                           },
-                        }));
+                        };
+                        setSettingsForm(updated);
+                        handleSaveSettings(undefined, updated);
                       }}
                     />
                   </div>
