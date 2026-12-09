@@ -302,6 +302,10 @@ async function attemptExternalBooking(task: any, settings: any): Promise<{
     return { success: false, errors: ['Pickup or drop coordinates missing for external API booking'] };
   }
 
+  const OrderModel = mongoose.models.Order;
+  const orderDoc: any = OrderModel ? await OrderModel.findOne({ id: task.orderId }).lean().catch(() => null) : null;
+  const orderTotal = Number(orderDoc?.totalAmount || task.deliveryCharge || 100);
+
   const bookingReq: ProviderBookingRequest = {
     orderId: task.orderId,
     taskId: task.id,
@@ -316,13 +320,15 @@ async function attemptExternalBooking(task: any, settings: any): Promise<{
     drop: {
       name: task.drop.customerName || 'Customer',
       phone: task.drop.customerPhone || '',
+      email: orderDoc?.shippingAddress?.email || '',
       address: task.drop.address || 'Tirunelveli',
       pincode: task.drop.pincode || '627001',
       lat: task.drop.lat,
       lng: task.drop.lng,
     },
     isCod: Boolean(task.isCod),
-    codAmount: task.isCod ? Number(task.deliveryCharge || 0) : 0,
+    codAmount: task.isCod ? orderTotal : 0,
+    orderTotal,
     environment: 'sandbox',
     timeoutMs: Number(settings?.bookingTimeoutSeconds || 45) * 1000,
   };

@@ -15,6 +15,7 @@ export interface ProviderBookingRequest {
   drop: {
     name: string;
     phone: string;
+    email?: string;
     address: string;
     pincode?: string;
     lat: number;
@@ -22,6 +23,7 @@ export interface ProviderBookingRequest {
   };
   isCod: boolean;
   codAmount: number;
+  orderTotal?: number;
   environment: 'sandbox' | 'production';
   timeoutMs: number;
 }
@@ -605,6 +607,49 @@ async function getShiprocketAuthToken(
   }
 }
 
+function formatShiprocketError(data: any, status: number): string {
+  const baseMsg = String(data?.message || '').trim();
+  const fieldErrs =
+    data?.errors && typeof data.errors === 'object'
+      ? Object.values(data.errors)
+          .flat()
+          .map((x: any) => String(x || '').trim())
+          .filter(Boolean)
+          .join('; ')
+      : '';
+  const combined = [baseMsg, fieldErrs].filter(Boolean).join(' — ') || `Shiprocket booking failed (HTTP ${status})`;
+  if (/billing\/shipping address/i.test(combined)) {
+    return `${combined} (Verify pickup & company billing address in app.shiprocket.in -> Settings -> Pickup Addresses & Billing Address)`;
+  }
+  return combined;
+}
+
+async function getShiprocketPickupLocations(
+  token: string,
+  baseUrl: string
+): Promise<{ checked: boolean; locations: any[] }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${baseUrl}/settings/company/pickup`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return { checked: false, locations: [] };
+    const data: any = await res.json().catch(() => null);
+    const list = Array.isArray(data?.data?.shipping_address)
+      ? data.data.shipping_address
+      : Array.isArray(data?.shipping_address)
+      ? data.shipping_address
+      : null;
+    if (!list) return { checked: false, locations: [] };
+    return { checked: true, locations: list };
+  } catch {
+    return { checked: false, locations: [] };
+  }
+}
+
 export const shiprocketAdapter: ExternalDeliveryAdapter = {
   key: 'shiprocket',
   displayName: 'Shiprocket / Quick Delivery API',
@@ -628,11 +673,37 @@ export const shiprocketAdapter: ExternalDeliveryAdapter = {
       };
     }
     const auth = await getShiprocketAuthToken(true, environment);
+    if (!auth.ok || !auth.token) {
+      return {
+        connected: false,
+        configured: true,
+        environment,
+        message: auth.error || 'Authentication failed',
+      };
+    }
+    const { baseUrl } = getShiprocketConfig();
+    const pickupCheck = await getShiprocketPickupLocations(auth.token, baseUrl);
+    if (pickupCheck.checked && pickupCheck.locations.length === 0) {
+      return {
+        connected: true,
+        configured: true,
+        environment,
+        message:
+          'Connected to Shiprocket API v2, but 0 pickup addresses are configured in Shiprocket. Open app.shiprocket.in -> Settings -> Pickup Addresses & Company Billing Address and add your Tirunelveli address.',
+      };
+    }
+    const names = pickupCheck.locations
+      .map((l: any) => l?.pickup_location)
+      .filter(Boolean)
+      .slice(0, 5);
     return {
-      connected: auth.ok,
+      connected: true,
       configured: true,
       environment,
-      message: auth.ok ? 'Connected & authenticated with Shiprocket API v2' : auth.error || 'Authentication failed',
+      message:
+        names.length > 0
+          ? `Connected & authenticated with Shiprocket API v2 (Pickup locations: ${names.join(', ')})`
+          : 'Connected & authenticated with Shiprocket API v2',
     };
   },
 
@@ -662,31 +733,93 @@ export const shiprocketAdapter: ExternalDeliveryAdapter = {
     const { pickupLocation, baseUrl } = getShiprocketConfig();
     const endpoint = `${baseUrl}/orders/create/adhoc`;
     const started = Date.now();
+
+    // Auto-resolve registered pickup location nickname (case-insensitive) & catch empty Shiprocket pickup setup
+    let resolvedPickupLocation = pickupLocation;
+    const pickupCheck = await getShiprocketPickupLocations(auth.token, baseUrl);
+    if (pickupCheck.checked) {
+      if (pickupCheck.locations.length === 0) {
+        const msg =
+          'Shiprocket account has no Pickup/Billing Address registered. Open app.shiprocket.in -> Settings -> Pickup Addresses & Billing Address and add your shop address first.';
+        await logProviderCall({
+          orderId: req.orderId,
+          provider: 'shiprocket',
+          endpoint: `${baseUrl}/settings/company/pickup`,
+          method: 'GET',
+          environment: req.environment,
+          httpStatus: 200,
+          success: false,
+          error: msg,
+          durationMs: Date.now() - started,
+        });
+        return { ok: false, provider: 'shiprocket', error: msg };
+      }
+      const exactOrCaseMatch = pickupCheck.locations.find(
+        (l: any) => String(l?.pickup_location || '').trim().toLowerCase() === pickupLocation.toLowerCase()
+      );
+      if (exactOrCaseMatch?.pickup_location) {
+        resolvedPickupLocation = exactOrCaseMatch.pickup_location;
+      } else {
+        const primaryLoc =
+          pickupCheck.locations.find((l: any) => l?.is_primary_location) || pickupCheck.locations[0];
+        if (primaryLoc?.pickup_location) {
+          resolvedPickupLocation = primaryLoc.pickup_location;
+        }
+      }
+    }
+
     const fullName = (req.drop.name || 'Customer').trim();
     const [firstName, ...restName] = fullName.split(/\s+/);
+    const cleanAddress =
+      String(req.drop.address || '')
+        .replace(/[\r\n]+/g, ', ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 185) || 'Main Road, Tirunelveli';
+    const rawPin = String(req.drop.pincode || '').replace(/\D/g, '');
+    const addrPinMatch = cleanAddress.match(/\b6\d{5}\b/);
+    const cleanPincode =
+      rawPin.length === 6 ? rawPin : addrPinMatch ? addrPinMatch[0] : '627001';
+    const cleanPhone = String(req.drop.phone || '').replace(/\D/g, '').slice(-10) || '9000000000';
+    const cleanEmail =
+      req.drop.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.drop.email.trim())
+        ? req.drop.email.trim()
+        : 'orders@rappanistore.com';
+    const payableSubtotal = Math.max(1, Number(req.orderTotal || req.codAmount || 100));
+
     const payload = {
       order_id: req.orderId,
       order_date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      pickup_location: pickupLocation,
+      pickup_location: resolvedPickupLocation,
       billing_customer_name: firstName || 'Customer',
       billing_last_name: restName.join(' ') || '-',
-      billing_address: req.drop.address || 'Tirunelveli',
+      billing_address: cleanAddress.length >= 3 ? cleanAddress : 'Main Road, Tirunelveli',
       billing_city: 'Tirunelveli',
-      billing_pincode: req.drop.pincode || '627001',
+      billing_pincode: cleanPincode,
       billing_state: 'Tamil Nadu',
       billing_country: 'India',
-      billing_phone: String(req.drop.phone || '').replace(/\D/g, '').slice(-10) || '9000000000',
+      billing_email: cleanEmail,
+      billing_phone: cleanPhone,
       shipping_is_billing: true,
+      shipping_customer_name: firstName || 'Customer',
+      shipping_last_name: restName.join(' ') || '-',
+      shipping_address: cleanAddress.length >= 3 ? cleanAddress : 'Main Road, Tirunelveli',
+      shipping_city: 'Tirunelveli',
+      shipping_pincode: cleanPincode,
+      shipping_country: 'India',
+      shipping_state: 'Tamil Nadu',
+      shipping_email: cleanEmail,
+      shipping_phone: cleanPhone,
       order_items: [
         {
           name: `Rappani Order ${req.orderId}`,
           sku: req.taskId,
           units: 1,
-          selling_price: Math.max(1, Number(req.codAmount || 100)),
+          selling_price: payableSubtotal,
         },
       ],
       payment_method: req.isCod ? 'COD' : 'Prepaid',
-      sub_total: Math.max(1, Number(req.codAmount || 100)),
+      sub_total: payableSubtotal,
       length: 15,
       breadth: 15,
       height: 10,
@@ -708,6 +841,7 @@ export const shiprocketAdapter: ExternalDeliveryAdapter = {
       clearTimeout(timer);
       const data: any = await res.json().catch(() => ({}));
       const ok = res.ok && Boolean(data?.order_id || data?.shipment_id);
+      const errDetail = ok ? '' : formatShiprocketError(data, res.status);
 
       await logProviderCall({
         orderId: req.orderId,
@@ -719,7 +853,7 @@ export const shiprocketAdapter: ExternalDeliveryAdapter = {
         responsePayload: data,
         httpStatus: res.status,
         success: ok,
-        error: ok ? '' : data?.message || `Shiprocket HTTP ${res.status}`,
+        error: errDetail,
         durationMs: Date.now() - started,
       });
 
@@ -728,7 +862,7 @@ export const shiprocketAdapter: ExternalDeliveryAdapter = {
         return {
           ok: false,
           provider: 'shiprocket',
-          error: data?.message || `Shiprocket booking failed (HTTP ${res.status})`,
+          error: errDetail,
         };
       }
 
