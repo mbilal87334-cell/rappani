@@ -60,6 +60,37 @@ const dropIcon = new L.Icon({
   iconAnchor: [12, 41],
 });
 
+function safeCoord(v: any, min: number, max: number): number | null {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+class SafeMapWrapper extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  declare props: Readonly<{ children: React.ReactNode }>;
+  declare state: { hasError: boolean };
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50 text-xs text-gray-500 p-4 text-center">
+          Map preview unavailable right now. You can still enter Latitude &amp; Longitude manually above and save.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function PickupCoordinatePicker({
   onPick,
 }: {
@@ -97,8 +128,29 @@ export default function DeliveryManager() {
     isDemo: false,
   });
 
-  // Settings Form state
-  const [settingsForm, setSettingsForm] = useState<any>(null);
+  const DEFAULT_SETTINGS_FORM = {
+    radiusKm: 5,
+    defaultDeliveryCharge: 30,
+    ownDeliveryEnabled: true,
+    priorityMode: 'external_first',
+    autoAssignEnabled: true,
+    bookingTimeoutSeconds: 45,
+    fallbackToOwnOnExternalFail: true,
+    demoModeEnabled: false,
+    pickupLat: '',
+    pickupLng: '',
+    pickupAddress: '',
+    providers: {
+      porter: { enabled: false, environment: 'sandbox', supportsCod: false },
+      shiprocket: { enabled: false, environment: 'production', supportsCod: false },
+      rapido: { enabled: false, environment: 'sandbox', supportsCod: false },
+    },
+  };
+
+  // Settings Form state (initialized with defaults so settings tab never stays blank)
+  const [settingsForm, setSettingsForm] = useState<any>(DEFAULT_SETTINGS_FORM);
+  const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string>('');
   const [selectedPickupShopId, setSelectedPickupShopId] = useState<string>('main-shop');
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -108,29 +160,43 @@ export default function DeliveryManager() {
   const getToken = () => localStorage.getItem('adminToken') || '';
 
   const apiJson = async (path: string, options: RequestInit = {}) => {
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${getToken()}`,
-        ...(options.headers || {}),
-      },
-    });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, data };
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getToken()}`,
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (err: any) {
+      return { ok: false, status: 0, data: { error: err?.message || 'Network error' } };
+    }
   };
 
   const loadDashboard = async () => {
-    const { ok, data } = await apiJson('/admin/delivery/dashboard');
+    const { ok, status, data } = await apiJson('/admin/delivery/dashboard');
     if (ok && data?.success) {
+      setDashboardError('');
       setDashboard(data);
       setRole(data.role || 'superadmin');
-      if (!settingsForm && data.settings) {
-        setSettingsForm(data.settings);
+      if (!hasLoadedSettings && data.settings) {
+        setSettingsForm({ ...DEFAULT_SETTINGS_FORM, ...data.settings });
+        setHasLoadedSettings(true);
       }
       if (data.shopId) {
         setSelectedPickupShopId(data.shopId);
+      } else if (Array.isArray(data.shops) && data.shops.length > 0 && !data.shops.some((s: any) => s.id === selectedPickupShopId)) {
+        setSelectedPickupShopId(data.shops[0].id);
       }
+    } else {
+      setDashboardError(
+        status === 401 || status === 403
+          ? 'Session expired or unauthorized. Please log out and log in again to Admin Panel.'
+          : data?.error || 'Could not reach server (may be waking up). Click Refresh to retry.'
+      );
     }
     setLoading(false);
   };
@@ -330,12 +396,21 @@ export default function DeliveryManager() {
   const tasks: any[] = dashboard?.tasks || [];
   const partners: any[] = dashboard?.partners || [];
   const shops: any[] = dashboard?.shops || [];
-  const providers: any[] = dashboard?.providers || [];
+  const providers: any[] =
+    Array.isArray(dashboard?.providers) && dashboard.providers.length > 0
+      ? dashboard.providers
+      : [
+          { key: 'shiprocket', displayName: 'Shiprocket / Quick Delivery API', enabled: false, environment: 'production', configured: false, supportsCod: false },
+          { key: 'porter', displayName: 'Porter Delivery API', enabled: false, environment: 'sandbox', configured: false, supportsCod: false },
+          { key: 'rapido', displayName: 'Rapido Business API', enabled: false, environment: 'sandbox', configured: false, supportsCod: false },
+        ];
 
   const activeMapCenter: [number, number] = [
-    Number(settingsForm?.pickupLat || shops[0]?.latitude || 8.7012),
-    Number(settingsForm?.pickupLng || shops[0]?.longitude || 77.711),
+    safeCoord(settingsForm?.pickupLat, -90, 90) ?? safeCoord(shops[0]?.latitude, -90, 90) ?? 8.7012,
+    safeCoord(settingsForm?.pickupLng, -180, 180) ?? safeCoord(shops[0]?.longitude, -180, 180) ?? 77.711,
   ];
+  const formPickupLat = safeCoord(settingsForm?.pickupLat, -90, 90);
+  const formPickupLng = safeCoord(settingsForm?.pickupLng, -180, 180);
 
   return (
     <div className="max-w-6xl mx-auto pb-12 space-y-6">
@@ -346,7 +421,7 @@ export default function DeliveryManager() {
             Hybrid Instant Delivery Hub
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            5 KM Radius Dispatch • External Partners (Porter / Rapido) + Rappani Own Delivery Fleet + Live GPS Map.
+            5 KM Radius Dispatch • External Partners (Shiprocket / Porter / Rapido) + Rappani Own Delivery Fleet + Live GPS Map.
           </p>
         </div>
 
@@ -367,6 +442,18 @@ export default function DeliveryManager() {
           </button>
         </div>
       </div>
+
+      {dashboardError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 text-xs text-red-800">
+          <span><strong>Warning:</strong> {dashboardError}</span>
+          <button
+            onClick={loadDashboard}
+            className="px-3 py-1 bg-red-600 text-white rounded-lg font-bold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {dashboard?.settings?.demoModeEnabled && (
         <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex items-center justify-between gap-3 text-xs text-amber-900">
@@ -542,7 +629,19 @@ export default function DeliveryManager() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold text-gray-900">Rappani Own Delivery Fleet</h2>
             <div className="flex items-center gap-2">
-              {dashboard?.settings?.demoModeEnabled && (
+              {dashboardError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 text-xs text-red-800">
+          <span><strong>Warning:</strong> {dashboardError}</span>
+          <button
+            onClick={loadDashboard}
+            className="px-3 py-1 bg-red-600 text-white rounded-lg font-bold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {dashboard?.settings?.demoModeEnabled && (
                 <button
                   onClick={handleSpawnDemoRider}
                   className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl"
@@ -800,7 +899,7 @@ export default function DeliveryManager() {
       )}
 
       {/* TAB 4: RADIUS, PICKUP & PRIORITY SETTINGS */}
-      {activeTab === 'settings' && settingsForm && (
+      {activeTab === 'settings' && (
         <form onSubmit={handleSaveSettings} className="space-y-6">
           <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
             <h2 className="font-semibold text-gray-900">Hybrid Radius, Priority &amp; Demo Controls</h2>
@@ -935,15 +1034,17 @@ export default function DeliveryManager() {
             </div>
 
             <div className="h-64 w-full rounded-xl overflow-hidden border border-gray-200">
-              <MapContainer center={activeMapCenter} zoom={13} className="h-full w-full">
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                <PickupCoordinatePicker
-                  onPick={(lat, lng) => setSettingsForm({ ...settingsForm, pickupLat: lat, pickupLng: lng })}
-                />
-                {settingsForm.pickupLat && settingsForm.pickupLng && (
-                  <Marker position={[Number(settingsForm.pickupLat), Number(settingsForm.pickupLng)]} icon={shopIcon} />
-                )}
-              </MapContainer>
+              <SafeMapWrapper>
+                <MapContainer center={activeMapCenter} zoom={13} className="h-full w-full">
+                  <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                  <PickupCoordinatePicker
+                    onPick={(lat, lng) => setSettingsForm({ ...settingsForm, pickupLat: lat, pickupLng: lng })}
+                  />
+                  {formPickupLat !== null && formPickupLng !== null && (
+                    <Marker position={[formPickupLat, formPickupLng]} icon={shopIcon} />
+                  )}
+                </MapContainer>
+              </SafeMapWrapper>
             </div>
 
             <button
@@ -981,59 +1082,65 @@ export default function DeliveryManager() {
           </div>
 
           <div className="h-[460px] w-full rounded-xl overflow-hidden border border-gray-200">
-            <MapContainer center={activeMapCenter} zoom={13} className="h-full w-full">
-              <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <SafeMapWrapper>
+              <MapContainer center={activeMapCenter} zoom={13} className="h-full w-full">
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
 
-              {shops
-                .filter((s) => s.latitude && s.longitude)
-                .map((s) => (
-                  <Marker key={s.id} position={[Number(s.latitude), Number(s.longitude)]} icon={shopIcon}>
-                    <Popup>
-                      <strong>🏪 {s.name}</strong>
-                      <br />
-                      Pickup Point
-                    </Popup>
-                  </Marker>
-                ))}
-
-              {partners
-                .filter((p) => p.isActive && typeof p.currentLat === 'number' && typeof p.currentLng === 'number')
-                .map((p) => (
-                  <Marker key={p.id} position={[p.currentLat, p.currentLng]} icon={riderIcon}>
-                    <Popup>
-                      <strong>🛵 {p.name}{p.isDemo ? ' [DEMO]' : ''}</strong>
-                      <br />
-                      {p.activeOrderId ? `Delivering #${p.activeOrderId}` : p.isAvailable ? 'Available' : 'Offline'}
-                    </Popup>
-                  </Marker>
-                ))}
-
-              {tasks
-                .filter((t) => !['Delivered', 'Cancelled'].includes(t.status) && t.drop?.lat && t.drop?.lng)
-                .map((t) => (
-                  <React.Fragment key={t.id}>
-                    <Marker position={[Number(t.drop.lat), Number(t.drop.lng)]} icon={dropIcon}>
+                {shops
+                  .filter((s) => safeCoord(s.latitude, -90, 90) !== null && safeCoord(s.longitude, -180, 180) !== null)
+                  .map((s) => (
+                    <Marker key={s.id} position={[Number(s.latitude), Number(s.longitude)]} icon={shopIcon}>
                       <Popup>
-                        <strong>📦 Order #{t.orderId}</strong> ({t.status})
+                        <strong>🏪 {s.name}</strong>
                         <br />
-                        {t.drop.customerName} — {t.distanceKm} KM
+                        Pickup Point
                       </Popup>
                     </Marker>
-                    {t.pickup?.lat && t.pickup?.lng && (
-                      <Polyline
-                        positions={[
-                          [Number(t.pickup.lat), Number(t.pickup.lng)],
-                          ...(t.liveLocation?.lat && t.liveLocation?.lng
-                            ? [[Number(t.liveLocation.lat), Number(t.liveLocation.lng)] as [number, number]]
-                            : []),
-                          [Number(t.drop.lat), Number(t.drop.lng)],
-                        ]}
-                        pathOptions={{ color: '#4f46e5', weight: 3, dashArray: '6 6' }}
-                      />
-                    )}
-                  </React.Fragment>
-                ))}
-            </MapContainer>
+                  ))}
+
+                {partners
+                  .filter((p) => p.isActive && safeCoord(p.currentLat, -90, 90) !== null && safeCoord(p.currentLng, -180, 180) !== null)
+                  .map((p) => (
+                    <Marker key={p.id} position={[Number(p.currentLat), Number(p.currentLng)]} icon={riderIcon}>
+                      <Popup>
+                        <strong>🛵 {p.name}{p.isDemo ? ' [DEMO]' : ''}</strong>
+                        <br />
+                        {p.activeOrderId ? `Delivering #${p.activeOrderId}` : p.isAvailable ? 'Available' : 'Offline'}
+                      </Popup>
+                    </Marker>
+                  ))}
+
+                {tasks
+                  .filter((t) => !['Delivered', 'Cancelled'].includes(t.status) && safeCoord(t.drop?.lat, -90, 90) !== null && safeCoord(t.drop?.lng, -180, 180) !== null)
+                  .map((t) => {
+                    const pLat = safeCoord(t.pickup?.lat, -90, 90);
+                    const pLng = safeCoord(t.pickup?.lng, -180, 180);
+                    const lLat = safeCoord(t.liveLocation?.lat, -90, 90);
+                    const lLng = safeCoord(t.liveLocation?.lng, -180, 180);
+                    return (
+                      <React.Fragment key={t.id}>
+                        <Marker position={[Number(t.drop.lat), Number(t.drop.lng)]} icon={dropIcon}>
+                          <Popup>
+                            <strong>📦 Order #{t.orderId}</strong> ({t.status})
+                            <br />
+                            {t.drop.customerName} — {t.distanceKm} KM
+                          </Popup>
+                        </Marker>
+                        {pLat !== null && pLng !== null && (
+                          <Polyline
+                            positions={[
+                              [pLat, pLng],
+                              ...(lLat !== null && lLng !== null ? [[lLat, lLng] as [number, number]] : []),
+                              [Number(t.drop.lat), Number(t.drop.lng)],
+                            ]}
+                            pathOptions={{ color: '#4f46e5', weight: 3, dashArray: '6 6' }}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+              </MapContainer>
+            </SafeMapWrapper>
           </div>
         </div>
       )}
