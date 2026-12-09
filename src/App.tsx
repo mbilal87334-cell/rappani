@@ -4,6 +4,8 @@ import { BrowserRouter, Routes, Route, Link, useNavigate, Navigate, useParams, u
 import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock, Tag, Flame, SlidersHorizontal, ArrowUpDown, ChevronLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 const AdminApp = lazy(() => import('./admin/AdminApp'));
+const DeliveryPortal = lazy(() => import('./delivery/DeliveryPortal'));
+import DeliveryTrackerModal from './components/DeliveryTrackerModal';
 import LocationMap from './LocationMap';
 import AddressManager from './AddressManager';
 import QRCode from 'react-qr-code';
@@ -501,6 +503,67 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
     mapsLink: ''
   });
   const [addressErrors, setAddressErrors] = useState<Record<string, boolean>>({});
+  const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
+  const [radiusServiceability, setRadiusServiceability] = useState<{
+    checked: boolean;
+    pickupConfigured?: boolean;
+    withinRadius: boolean;
+    distanceKm?: number | null;
+    radiusKm?: number;
+    etaMinutes?: number | null;
+    deliveryCharge?: number;
+    reason?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (deliveryMethod !== 'home' || cart.length === 0) {
+      setRadiusServiceability(null);
+      return;
+    }
+    const addrPayload = useStructuredAddress
+      ? {
+          addressText: deliveryAddress,
+          area: checkoutAddressFields.area,
+          street: checkoutAddressFields.street,
+          pincode: checkoutAddressFields.pincode,
+          mapsLink: checkoutAddressFields.mapsLink,
+        }
+      : deliveryAddress;
+
+    if (useStructuredAddress && !checkoutAddressFields.mapsLink && !checkoutAddressFields.pincode) {
+      setRadiusServiceability(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      fetch(`${API_BASE}/delivery/check-serviceability`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shopId: cart[0]?.product?.shopId || selectedShopId || 'main-shop',
+          shippingAddress: addrPayload,
+          items: cart,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.success) {
+            setRadiusServiceability({ checked: true, ...d });
+          }
+        })
+        .catch(() => null);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [
+    deliveryMethod,
+    useStructuredAddress,
+    deliveryAddress,
+    checkoutAddressFields.mapsLink,
+    checkoutAddressFields.pincode,
+    checkoutAddressFields.area,
+    cart.length,
+  ]);
 
   const validateAddress = () => {
     if (deliveryMethod !== 'home') return true;
@@ -3688,12 +3751,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                               ? validateTirunelveliShippingAddress(deliveryAddress, 'home')
                               : { valid: true };
                             const isAddressReady = deliveryMethod === 'pickup' || (!useStructuredAddress && deliveryAddress.trim() && savedValidCheck.valid) || (useStructuredAddress && hasMapPinned && hasAddressFields);
+                            const isRadiusBlocked = deliveryMethod === 'home' && radiusServiceability?.checked && radiusServiceability?.pickupConfigured && !radiusServiceability?.withinRadius;
                             const isCartReady = cart.length > 0;
-                            const isPayReady = isLoggedIn && isAddressReady && isCartReady && !isCheckoutProcessing;
+                            const isPayReady = isLoggedIn && isAddressReady && !isRadiusBlocked && isCartReady && !isCheckoutProcessing;
                             
                             let disabledReason = '';
                             if (!isCartReady) disabledReason = 'Add items to cart first';
                             else if (!isLoggedIn) disabledReason = 'Please login to place order';
+                            else if (isRadiusBlocked) disabledReason = radiusServiceability?.reason || `Outside ${radiusServiceability?.radiusKm || 5} KM instant delivery radius. Switch to Store Pickup.`;
                             else if (deliveryMethod === 'home' && useStructuredAddress && !hasMapPinned) disabledReason = '📍 Pin your Tirunelveli delivery location on map first';
                             else if (deliveryMethod === 'home' && useStructuredAddress && checkoutAddressFields.pincode.trim().length === 6 && !isPinValid) disabledReason = 'Orders & Delivery available only inside Tirunelveli (enter valid 627xxx pincode)';
                             else if (deliveryMethod === 'home' && useStructuredAddress && (!checkoutAddressFields.doorNo.trim() || !checkoutAddressFields.street.trim() || !checkoutAddressFields.area.trim() || !isPinValid)) disabledReason = 'Fill all Tirunelveli address fields (Door No, Street, Area, 627xxx Pincode)';
@@ -3702,6 +3767,12 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                             
                             return (
                               <div className="space-y-2">
+                                {deliveryMethod === 'home' && radiusServiceability?.checked && radiusServiceability?.pickupConfigured && radiusServiceability?.withinRadius && (
+                                  <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 text-xs font-semibold text-emerald-800">
+                                    <span>✅</span>
+                                    <span>{radiusServiceability.reason}</span>
+                                  </div>
+                                )}
                                 {!isPayReady && disabledReason && (
                                   <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
                                     <span className="text-lg">⚠️</span>
@@ -4696,9 +4767,16 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                        <div className="font-black text-lg text-primary mt-0.5">₹{order.totalAmount}</div>
                     </div>
                     <div className="flex flex-col items-end gap-2">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${order.status === 'Completed' ? 'bg-gold-100 text-gold-900' : 'bg-orange-100 text-orange-700'}`}>
-                        {order.status}
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${order.status === 'Completed' || order.status === 'Delivered' ? 'bg-gold-100 text-gold-900' : 'bg-orange-100 text-orange-700'}`}>
+                        {order.deliveryStatus || order.status}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setTrackingOrderId(order.id)}
+                        className="text-[10px] font-bold px-3 py-1 bg-emerald-600 text-white rounded-full shadow-sm hover:bg-emerald-700 transition-colors cursor-pointer"
+                      >
+                        Track My Order
+                      </button>
                       {order.paymentMethod === 'Razorpay' && order.paymentStatus === 'Pending' && (
                         <button 
                           onClick={() => handleRetryPayment(order)}
@@ -4733,6 +4811,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
             )}
           </div>
         </div>
+      )}
+
+      {trackingOrderId && (
+        <DeliveryTrackerModal
+          orderId={trackingOrderId}
+          customerPhone={customerPhone}
+          onClose={() => setTrackingOrderId(null)}
+        />
       )}
 
       {showLocationMap === 'checkout' && (
@@ -4973,6 +5059,11 @@ export default function App() {
         <Route path="/admin/*" element={
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="w-8 h-8 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div></div>}>
             <AdminApp orders={orders} products={products} setProducts={setProducts} apiCategories={apiCategories} setApiCategories={setApiCategories} settings={settings} setSettings={setSettings} />
+          </Suspense>
+        } />
+        <Route path="/delivery/*" element={
+          <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-950"><div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div></div>}>
+            <DeliveryPortal />
           </Suspense>
         } />
         <Route path="*" element={<Navigate to="/" replace />} />

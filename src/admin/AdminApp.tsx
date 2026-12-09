@@ -25,6 +25,7 @@ import WhatsAppManager from './pages/WhatsAppManager';
 import ShopsManager from './pages/ShopsManager';
 import CategoryManager from './pages/CategoryManager';
 import ShopProfile from './pages/ShopProfile';
+import DeliveryManager from './pages/DeliveryManager';
 
 export default function AdminApp({ 
   orders, products, setProducts, settings, setSettings, apiCategories, setApiCategories, fetchError 
@@ -59,6 +60,7 @@ export default function AdminApp({
         <Route path="/" element={<Dashboard orders={orders} products={products} fetchError={fetchError} />} />
         <Route path="/products" element={<ProductManager products={products} setProducts={setProducts} apiCategories={apiCategories} />} />
         <Route path="/orders" element={<OrderManager orders={orders} />} />
+        <Route path="/delivery" element={<DeliveryManager />} />
         
         {/* Fully Implemented Premium UIs */}
         <Route path="/shops" element={<ShopsManager />} />

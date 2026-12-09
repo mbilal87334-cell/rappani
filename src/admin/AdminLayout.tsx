@@ -22,7 +22,8 @@ import {
   LogOut,
   MessageSquare,
   Layers,
-  Store
+  Store,
+  Truck
 } from 'lucide-react';
 
 const ALL_MENU_ITEMS = [
@@ -30,6 +31,7 @@ const ALL_MENU_ITEMS = [
   { path: '/admin', icon: LayoutDashboard, label: 'Dashboard', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/shops', icon: Users, label: 'Shops & Admins', roles: ['superadmin'] },
   { path: '/admin/orders', icon: ShoppingCart, label: 'Orders', roles: ['superadmin', 'shopadmin'] },
+  { path: '/admin/delivery', icon: Truck, label: 'Delivery Hub', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/products', icon: Package, label: 'Products', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/categories', icon: Tags, label: 'Categories', roles: ['superadmin', 'shopadmin'] },
   { path: '/admin/customers', icon: Users, label: 'Customers', roles: ['superadmin', 'shopadmin'] },

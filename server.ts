@@ -18,6 +18,10 @@ import { processFailedMessageRetries } from "./whatsappCloud";
 import { broadcastCouponOffer, notifyOrderCreated, notifyOrderStatusChanged, notifyPaymentResult, processInboundWhatsAppMessage } from "./whatsappEngine";
 import { ensureWhatsAppDefaults, WhatsAppBotConfig } from "./whatsappModels";
 import { registerWhatsAppRoutes } from "./whatsappAdminRoutes";
+import { evaluateDeliveryServiceability } from "./deliveryDistance";
+import { createOrSyncDeliveryTaskForOrder, updateDeliveryTaskStatus } from "./deliveryEngine";
+import { ensureDeliveryDefaults } from "./deliveryModels";
+import { registerDeliveryRoutes } from "./deliveryRoutes";
 import { validateTirunelveliShippingAddress } from "./src/utils/tirunelveli";
 
 dotenv.config();
@@ -188,6 +192,12 @@ const orderSchema = new mongoose.Schema({
   razorpaySignature: { type: String, default: null },
   paymentStatus: { type: String, default: 'Pending' },
   paymentTime: { type: Date, default: null },
+  deliveryMethod: { type: String, default: 'home' },
+  deliveryTaskId: { type: String, default: null },
+  deliveryStatus: { type: String, default: null },
+  deliveryProvider: { type: String, default: null },
+  deliveryDistanceKm: { type: Number, default: null },
+  deliveryTrackingUrl: { type: String, default: null },
   timeline: [{
     status: { type: String, required: true },
     date: { type: Date, default: Date.now }
@@ -313,6 +323,7 @@ async function startServer() {
     console.log("Connected to MongoDB Cloud Database");
     await seedInitialData();
     await ensureWhatsAppDefaults();
+    await ensureDeliveryDefaults();
 
     // Route incoming Baileys personal/business chats through unified WhatsApp AI engine
     setBaileysIncomingHandler(async (incoming) => {
@@ -1262,10 +1273,25 @@ async function startServer() {
 
       const shopIds = [...new Set(items.map((i: any) => i.product?.shopId || i.product?.storeId || 'main-shop'))];
 
+      if (deliveryMethod === 'home') {
+        const radiusCheck = await evaluateDeliveryServiceability({
+          shopId: String(shopIds[0] || 'main-shop'),
+          shippingAddress,
+          allowGeocode: true,
+        });
+        if (radiusCheck.pickupConfigured && radiusCheck.dropResolved && !radiusCheck.withinRadius) {
+          return res.status(400).json({
+            success: false,
+            error: radiusCheck.reason || `Delivery is only available within ${radiusCheck.radiusKm} KM radius.`,
+          });
+        }
+      }
+
       const newOrder = await Order.create({
         id: orderId,
         userId: userId || null,
         shippingAddress: shippingAddress || null,
+        deliveryMethod: deliveryMethod || 'home',
         customerName,
         customerPhone,
         shopIds,
@@ -1318,6 +1344,13 @@ async function startServer() {
       // Send Customer Confirmation + Multi-Shop Admin WhatsApp Alerts
       notifyOrderCreated(newOrder).catch((e) => console.error("[WHATSAPP] notifyOrderCreated error:", e));
 
+      // Initialize Hybrid Delivery Task for Home Delivery orders
+      if ((deliveryMethod || 'home') === 'home') {
+        createOrSyncDeliveryTaskForOrder(newOrder, true).catch((e) =>
+          console.error("[DELIVERY] Failed to init delivery task:", e)
+        );
+      }
+
       res.json({ success: true, orderId });
     } catch (err: any) {
       console.error("[SERVER] Checkout error:", err);
@@ -1369,6 +1402,13 @@ async function startServer() {
         // Send Payment Success + Order Confirmation WhatsApp Notifications
         notifyPaymentResult(order, true, razorpay_payment_id).catch((e) => console.error("[WHATSAPP] notifyPaymentResult error:", e));
         notifyOrderCreated(order).catch((e) => console.error("[WHATSAPP] notifyOrderCreated error:", e));
+
+        // Initialize Hybrid Delivery Task after Razorpay payment succeeds
+        if ((order.deliveryMethod || 'home') === 'home') {
+          createOrSyncDeliveryTaskForOrder(order, true).catch((e) =>
+            console.error("[DELIVERY] Razorpay delivery init error:", e)
+          );
+        }
 
         res.json({ success: true, message: "Payment verified successfully" });
       } else {
@@ -1481,6 +1521,13 @@ async function startServer() {
         notifyOrderStatusChanged(order, prevState, nextState).catch((e) =>
           console.error("[WHATSAPP] notifyOrderStatusChanged error:", e)
         );
+      }
+      if (status === 'Cancelled') {
+        updateDeliveryTaskStatus(id, 'Cancelled', {
+          role: req.user.role,
+          id: req.user.username || req.user.role,
+          note: 'Order cancelled in Admin Order Manager',
+        }).catch(() => null);
       }
 
       res.json({ success: true, order });
@@ -2120,6 +2167,13 @@ async function startServer() {
       phone: waConnectedPhone,
       name: waConnectedName,
     }),
+  });
+
+  // Register Hybrid 5 KM Instant Delivery Hub, Partner Portal & Tracking Routes
+  registerDeliveryRoutes(app, {
+    authenticateToken,
+    verifyShopAdmin,
+    verifySuperAdmin,
   });
 
   // Serve uploaded files
