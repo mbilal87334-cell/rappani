@@ -177,7 +177,7 @@ const getPremiumImageUrl = (url: string, width?: number) => {
 };
 
 async function fetchSettings() {
-  const res = await fetch(`${API_BASE}/settings`);
+  const res = await fetch(`${API_BASE}/settings`, { cache: 'no-store' });
   if (!res.ok) throw new Error("Failed to fetch settings");
   return res.json();
 }
@@ -425,7 +425,7 @@ interface ViewSnapshot {
 }
 
 // --- Visitor Panel ---
-function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
+function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setSettings?: React.Dispatch<React.SetStateAction<Record<string, string>>>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
     const navigate = useNavigate();
     const location = useLocation();
     const initialViewFromLoc = (location.state as any)?.rappaniView as ViewSnapshot | undefined;
@@ -484,7 +484,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
   const [distance, setDistance] = useState<number | null>(null);
   const [locationStatus, setLocationStatus] = useState<'idle' | 'checking' | 'blocked' | 'done'>('idle');
 
-  const [deliveryMethod, setDeliveryMethod] = useState<'home' | 'pickup'>('pickup');
+  const [deliveryMethod, setDeliveryMethod] = useState<'home' | 'pickup'>('home');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [useStructuredAddress, setUseStructuredAddress] = useState(true);
   const [checkoutAddressFields, setCheckoutAddressFields] = useState({
@@ -543,6 +543,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
           shopId: cart[0]?.product?.shopId || selectedShopId || 'main-shop',
           shippingAddress: addrPayload,
           items: cart,
+          orderAmount: Math.round(cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0)),
         }),
       })
         .then((r) => (r.ok ? r.json() : null))
@@ -1204,6 +1205,18 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
       refreshLocation();
     }
   }, [isCartOpen, locationStatus]);
+
+  useEffect(() => {
+    if (!isCartOpen) return;
+    fetchSettings()
+      .then((allSettings) => {
+        if (Array.isArray(allSettings)) {
+          const settingsMap = allSettings.reduce((acc: any, curr: any) => ({ ...acc, [curr.key]: curr.value }), {});
+          setSettings?.(settingsMap);
+        }
+      })
+      .catch(() => null);
+  }, [isCartOpen]);
 
 
   const handleSendOtp = async (e: React.MouseEvent) => {
@@ -3418,14 +3431,14 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                          <span className="font-bold text-primary">₹{cartTotalAmount}</span>
                        </div>
                        <div className="flex justify-between text-sm text-neutral-500 mb-2">
-                         <span>Delivery Fee</span>
+                         <span>Delivery Fee ({deliveryMethod === 'home' ? 'Home Delivery' : 'Store Pickup'})</span>
                          <span className="font-bold text-gold-600">
                            {deliveryFee === 0 ? (
                              <>
                                {qualifiesForFreeDelivery && configuredDeliveryCharge > 0 && (
                                  <span className="line-through text-neutral-400 font-normal mr-1.5">₹{configuredDeliveryCharge}</span>
                                )}
-                               Free
+                               {deliveryMethod === 'pickup' ? 'Free (Pickup)' : 'Free'}
                              </>
                            ) : (
                              `₹${deliveryFee}`
@@ -5085,8 +5098,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
-        <Route path="/" element={<VisitorPanel products={products} settings={settings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setSettings={setSettings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/" element={<VisitorPanel products={products} settings={settings} setSettings={setSettings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
         <Route path="/admin/*" element={
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="w-8 h-8 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div></div>}>
             <AdminApp orders={orders} products={products} setProducts={setProducts} apiCategories={apiCategories} setApiCategories={setApiCategories} settings={settings} setSettings={setSettings} />
