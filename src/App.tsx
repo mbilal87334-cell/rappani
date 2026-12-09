@@ -3758,7 +3758,7 @@ function VisitorPanel({ products, settings, setProducts, hasMore, isLoadingMore,
                             let disabledReason = '';
                             if (!isCartReady) disabledReason = 'Add items to cart first';
                             else if (!isLoggedIn) disabledReason = 'Please login to place order';
-                            else if (isRadiusBlocked) disabledReason = radiusServiceability?.reason || `Outside ${radiusServiceability?.radiusKm || 5} KM instant delivery radius. Switch to Store Pickup.`;
+                            else if (isRadiusBlocked) disabledReason = radiusServiceability?.reason || `Outside ${radiusServiceability?.radiusKm || 10} KM instant delivery radius. Switch to Store Pickup.`;
                             else if (deliveryMethod === 'home' && useStructuredAddress && !hasMapPinned) disabledReason = '📍 Pin your Tirunelveli delivery location on map first';
                             else if (deliveryMethod === 'home' && useStructuredAddress && checkoutAddressFields.pincode.trim().length === 6 && !isPinValid) disabledReason = 'Orders & Delivery available only inside Tirunelveli (enter valid 627xxx pincode)';
                             else if (deliveryMethod === 'home' && useStructuredAddress && (!checkoutAddressFields.doorNo.trim() || !checkoutAddressFields.street.trim() || !checkoutAddressFields.area.trim() || !isPinValid)) disabledReason = 'Fill all Tirunelveli address fields (Door No, Street, Area, 627xxx Pincode)';

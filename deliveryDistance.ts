@@ -209,7 +209,7 @@ export async function evaluateDeliveryServiceability(params: {
   allowGeocode?: boolean;
 }): Promise<ServiceabilityResult> {
   const settings = await getEffectiveDeliverySettings(params.shopId);
-  const radiusKm = Number(settings?.radiusKm || 5);
+  const radiusKm = Number(settings?.radiusKm || 10);
   const deliveryCharge = Number(settings?.defaultDeliveryCharge ?? 30);
 
   const pickup = await resolveShopPickupLocation(params.shopId);
@@ -248,7 +248,7 @@ export async function evaluateDeliveryServiceability(params: {
       deliveryCharge,
       pickup,
       drop: null,
-      reason: 'Please pin your delivery location on the map so we can verify the 5 KM delivery radius.',
+      reason: `Please pin your delivery location on the map so we can verify the ${radiusKm} KM delivery radius.`,
     };
   }
 

@@ -227,7 +227,7 @@ export default function DeliveryPortal() {
             </div>
             <div>
               <h1 className="font-bold text-lg">Rappani Delivery Partner</h1>
-              <p className="text-xs text-slate-400">Tirunelveli 5 KM Instant Fleet Portal</p>
+              <p className="text-xs text-slate-400">Tirunelveli 10 KM Instant Fleet Portal</p>
             </div>
           </div>
 

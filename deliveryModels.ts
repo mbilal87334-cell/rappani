@@ -158,7 +158,8 @@ const deliverySettingsSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true, index: true }, // 'global' or 'shop:<shopId>'
     shopId: { type: String, default: '' },
-    radiusKm: { type: Number, default: 5, min: 0.5, max: 100 },
+    radiusKm: { type: Number, default: 10, min: 0.5, max: 100 },
+    migratedTo10Km: { type: Boolean, default: false },
     defaultDeliveryCharge: { type: Number, default: 30, min: 0 },
     ownDeliveryEnabled: { type: Boolean, default: true },
     priorityMode: {
@@ -235,9 +236,17 @@ export async function ensureDeliveryDefaults(): Promise<void> {
   try {
     await DeliverySettings.updateOne(
       { key: 'global' },
-      { $setOnInsert: { key: 'global', radiusKm: 5, priorityMode: 'external_first' } },
+      { $setOnInsert: { key: 'global', radiusKm: 10, priorityMode: 'external_first', migratedTo10Km: true } },
       { upsert: true }
     );
+    // One-time upgrade for initial 5 KM seed records to the new 10 KM standard
+    const existingGlobal: any = await DeliverySettings.findOne({ key: 'global' }).lean().catch(() => null);
+    if (existingGlobal && !existingGlobal.migratedTo10Km && Number(existingGlobal.radiusKm) === 5) {
+      await DeliverySettings.updateOne(
+        { key: 'global' },
+        { $set: { radiusKm: 10, migratedTo10Km: true } }
+      );
+    }
     bootstrapped = true;
   } catch (err) {
     console.error('[DeliveryModels] Failed to bootstrap defaults:', err);
@@ -258,7 +267,7 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
 
   const g: any = globalDoc || {
     key: 'global',
-    radiusKm: 5,
+    radiusKm: 10,
     defaultDeliveryCharge: 30,
     ownDeliveryEnabled: true,
     priorityMode: 'external_first',
@@ -271,6 +280,7 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
     pickupAddress: '',
     providers: {
       porter: { enabled: false, environment: 'sandbox', supportsCod: false },
+      shiprocket: { enabled: false, environment: 'production', supportsCod: false },
       rapido: { enabled: false, environment: 'sandbox', supportsCod: false },
     },
   };
@@ -288,7 +298,7 @@ export async function getEffectiveDeliverySettings(shopId?: string): Promise<any
   return {
     ...g,
     ...shopDoc,
-    radiusKm: Number((shopDoc as any).radiusKm || g.radiusKm || 5),
+    radiusKm: Number((shopDoc as any).radiusKm || g.radiusKm || 10),
     defaultDeliveryCharge: charge,
     providers: g.providers,
   };

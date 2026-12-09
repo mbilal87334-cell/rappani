@@ -129,7 +129,7 @@ export default function DeliveryManager() {
   });
 
   const DEFAULT_SETTINGS_FORM = {
-    radiusKm: 5,
+    radiusKm: 10,
     defaultDeliveryCharge: 30,
     ownDeliveryEnabled: true,
     priorityMode: 'external_first',
@@ -421,7 +421,7 @@ export default function DeliveryManager() {
             Hybrid Instant Delivery Hub
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            5 KM Radius Dispatch • External Partners (Shiprocket / Porter / Rapido) + Rappani Own Delivery Fleet + Live GPS Map.
+            10 KM Radius Dispatch • External Partners (Shiprocket / Porter / Rapido) + Rappani Own Delivery Fleet + Live GPS Map.
           </p>
         </div>
 
@@ -524,7 +524,7 @@ export default function DeliveryManager() {
             <div className="p-4 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Delivery Tasks &amp; Dispatch Queue</h2>
               <span className="text-xs text-gray-500">
-                Radius: <strong>{dashboard?.settings?.radiusKm || 5} KM</strong> • Priority:{' '}
+                Radius: <strong>{dashboard?.settings?.radiusKm || 10} KM</strong> • Priority:{' '}
                 <strong>{dashboard?.settings?.priorityMode || 'external_first'}</strong>
               </span>
             </div>
@@ -570,6 +570,11 @@ export default function DeliveryManager() {
                       <td className="px-4 py-3">
                         <div className="font-semibold uppercase text-indigo-700">{t.provider}</div>
                         <div className="text-[11px] text-gray-600">{t.riderName || 'Unassigned'}</div>
+                        {t.provider === 'unassigned' && t.failureReason && (
+                          <div className="text-[10px] text-amber-700 max-w-[180px] leading-tight mt-0.5">
+                            {t.failureReason}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <select
@@ -911,7 +916,7 @@ export default function DeliveryManager() {
                   step="0.5"
                   min="0.5"
                   max="100"
-                  value={settingsForm.radiusKm ?? 5}
+                  value={settingsForm.radiusKm ?? 10}
                   onChange={(e) => setSettingsForm({ ...settingsForm, radiusKm: Number(e.target.value) })}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg"
                 />

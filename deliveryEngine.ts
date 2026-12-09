@@ -176,6 +176,7 @@ export async function assignSpecificRiderAtomically(
         isDemo: Boolean(lockedRider.isDemo),
         status: 'Rider Assigned',
         assignmentLockedAt: new Date(),
+        failureReason: '',
         ...(lockedRider.currentLat !== null && lockedRider.currentLng !== null
           ? {
               liveLocation: {
@@ -505,11 +506,17 @@ export async function dispatchDeliveryTask(taskOrOrderId: string): Promise<any> 
     if (extRes.success && extRes.task) return extRes.task;
   }
 
-  // Final fallback: Alert Admin for manual assignment
+  // Final fallback: Save clear failure diagnostics and alert Admin for manual assignment
+  const diagReason =
+    settings.priorityMode === 'external_first'
+      ? 'External booking not enabled/failed and 0 own delivery boys available.'
+      : 'No active available delivery partner or external provider succeeded.';
+  await DeliveryTask.updateOne({ id: task.id }, { $set: { failureReason: diagReason } });
+
   await notifyAdminAlert(
     task.shopId,
     `No Rider Available (${task.orderId})`,
-    `Automatic dispatch could not find an available rider for Order ${task.orderId}. Please assign manually.`,
+    `Automatic dispatch could not find an available rider for Order ${task.orderId}. Reason: ${diagReason}`,
     'warning'
   );
   return DeliveryTask.findOne({ id: task.id });
