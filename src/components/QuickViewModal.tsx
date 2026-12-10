@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
+  Clock,
   Heart,
   MessageCircle,
   Minus,
@@ -19,6 +20,7 @@ interface QuickViewModalProps {
   cartQuantity: number;
   isFavorite: boolean;
   shopName?: string;
+  closedReason?: string;
   whatsappNumber?: string;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   onClose: () => void;
@@ -34,6 +36,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
   cartQuantity,
   isFavorite,
   shopName,
+  closedReason,
   whatsappNumber,
   getOptimizedImageUrl,
   onClose,
@@ -271,6 +274,12 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
 
               {/* Action Controls */}
               <div className="mt-auto pt-5 space-y-2.5">
+                {closedReason && (
+                  <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-amber-800">
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{closedReason}</span>
+                  </div>
+                )}
                 <div className="flex gap-2.5">
                   {isOutOfStock ? (
                     <button
@@ -279,6 +288,15 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                       className="flex-1 py-3.5 rounded-2xl bg-neutral-100 text-neutral-400 font-bold text-sm cursor-not-allowed"
                     >
                       Out of Stock
+                    </button>
+                  ) : closedReason ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="flex-1 py-3.5 rounded-2xl bg-neutral-100 text-neutral-500 font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2"
+                    >
+                      <Clock className="w-4 h-4 text-amber-600" />
+                      Ordering Closed Right Now
                     </button>
                   ) : (
                     <>

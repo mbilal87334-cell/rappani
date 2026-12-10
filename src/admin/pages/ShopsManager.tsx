@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, Store, Plus, Search, MapPin, Phone, Mail, ShieldAlert, Edit2, Trash2, Power, PowerOff, X, Map as MapIcon, Loader2, FileText, User } from 'lucide-react';
+import { Users, Store, Plus, Search, MapPin, Phone, Mail, ShieldAlert, Edit2, Trash2, Power, PowerOff, X, Map as MapIcon, Loader2, FileText, User, Clock } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
+import { evaluateShopOpenStatus, to12HourDisplay, to24HourInput } from '../../utils/shopTiming';
 
 // Fix leaflet marker icons
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -78,6 +79,9 @@ export default function ShopsManager() {
     shopAddress: '',
     shopLatitude: '',
     shopLongitude: '',
+    openingTime: '09:00 AM',
+    closingTime: '09:00 PM',
+    isOpen: true,
     adminName: '',
     adminUsername: '',
     adminPassword: '',
@@ -133,6 +137,9 @@ export default function ShopsManager() {
         shopAddress: shop.address || '',
         shopLatitude: shop.latitude || '',
         shopLongitude: shop.longitude || '',
+        openingTime: shop.openingTime || '09:00 AM',
+        closingTime: shop.closingTime || '09:00 PM',
+        isOpen: shop.isOpen !== false,
         adminName: shopAdmin?.name || '',
         adminUsername: shopAdmin?.username || '',
         adminPassword: '', // Leave blank unless changing
@@ -148,6 +155,7 @@ export default function ShopsManager() {
       setEditingShopId(null);
       setFormData({
         shopName: '', shopDescription: '', shopAddress: '', shopLatitude: '', shopLongitude: '',
+        openingTime: '09:00 AM', closingTime: '09:00 PM', isOpen: true,
         adminName: '', adminUsername: '', adminPassword: '', adminPhone: '', adminEmail: ''
       });
       setMapPosition(null);
@@ -319,6 +327,17 @@ export default function ShopsManager() {
                 <div className="space-y-2.5 text-sm text-stone-600 mb-5 flex-1">
                   <p className="flex items-start gap-2"><MapPin size={16} className="text-stone-400 mt-0.5 flex-shrink-0" /> <span className="line-clamp-2">{shop.address || 'No address provided'}</span></p>
                   <p className="flex items-start gap-2"><FileText size={16} className="text-stone-400 mt-0.5 flex-shrink-0" /> <span className="line-clamp-2">{shop.description || 'No description'}</span></p>
+                  {(() => {
+                    const st = evaluateShopOpenStatus(shop);
+                    return (
+                      <p className="flex items-center gap-2 text-xs font-semibold">
+                        <Clock size={14} className={st.isOpen ? 'text-emerald-600' : 'text-rose-500'} />
+                        <span className={st.isOpen ? 'text-emerald-700' : 'text-rose-600'}>
+                          {st.isOpen ? 'Open Now' : 'Closed'} ({st.openingTime} – {st.closingTime})
+                        </span>
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <div className="pt-4 border-t border-stone-100">
@@ -410,6 +429,35 @@ export default function ShopsManager() {
                       <div>
                         <label className="block text-sm font-medium text-stone-700 mb-1">Shop Description</label>
                         <textarea rows={3} className="w-full px-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-black focus:border-transparent resize-none" placeholder="Brief description about the shop" value={formData.shopDescription} onChange={e => setFormData({...formData, shopDescription: e.target.value})} />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 p-3 bg-stone-50 rounded-xl border border-stone-200">
+                        <div>
+                          <label className="block text-xs font-semibold text-stone-700 mb-1">Opening Time</label>
+                          <input
+                            type="time"
+                            className="w-full px-3 py-2 border rounded-lg bg-white text-sm outline-none focus:ring-2 focus:ring-black"
+                            value={to24HourInput(formData.openingTime) || '09:00'}
+                            onChange={e => setFormData({ ...formData, openingTime: to12HourDisplay(e.target.value) || '09:00 AM' })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-stone-700 mb-1">Closing Time</label>
+                          <input
+                            type="time"
+                            className="w-full px-3 py-2 border rounded-lg bg-white text-sm outline-none focus:ring-2 focus:ring-black"
+                            value={to24HourInput(formData.closingTime) || '21:00'}
+                            onChange={e => setFormData({ ...formData, closingTime: to12HourDisplay(e.target.value) || '09:00 PM' })}
+                          />
+                        </div>
+                        <label className="col-span-2 flex items-center gap-2 text-xs font-semibold text-stone-700 cursor-pointer pt-1">
+                          <input
+                            type="checkbox"
+                            checked={formData.isOpen !== false}
+                            onChange={e => setFormData({ ...formData, isOpen: e.target.checked })}
+                            className="w-4 h-4 rounded"
+                          />
+                          Shop Open for Customer Orders ({formData.openingTime} – {formData.closingTime})
+                        </label>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-stone-700 mb-1">Shop Address</label>

@@ -3,6 +3,7 @@ import { Search, Plus, Eye, EyeOff, Edit2, Trash2, Copy, Image as ImageIcon, X, 
 import { Product, saveProduct, deleteProduct } from '../../App';
 import toast from 'react-hot-toast';
 import { fetchWithAuth } from '../../api';
+import { to12HourDisplay, to24HourInput } from '../../utils/shopTiming';
 
 export default function ProductManager({ products, setProducts, apiCategories = [] }: { products: Product[], setProducts: any, apiCategories?: any[] }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -77,8 +78,9 @@ export default function ProductManager({ products, setProducts, apiCategories = 
     } else {
       setEditingProduct(null);
       setFormData({ 
-        id: `prod_${Date.now()}`, name: '', category: apiCategories[0]?.name || 'Stationery', categoryId: apiCategories[0]?.id || '', brand: '', sku: '', description: '',
-        price: 0, stock: 50, image: '', images: [], isVisible: true, isFeatured: false 
+        id: `prod_${Date.now()}`, name: '', shopId: userRole === 'superadmin' && selectedShopId !== 'all' ? selectedShopId : 'main-shop',
+        category: apiCategories[0]?.name || 'Stationery', categoryId: apiCategories[0]?.id || '', brand: '', sku: '', description: '',
+        price: 0, stock: 50, image: '', images: [], isVisible: true, isFeatured: false, availableFrom: '', availableTo: ''
       });
     }
     setIsModalOpen(true);
@@ -893,6 +895,21 @@ export default function ProductManager({ products, setProducts, apiCategories = 
                       className="w-full px-3 py-2 border border-gray-300 rounded-md outline-none focus:ring-2 focus:ring-gray-900"
                     />
                   </div>
+                  {userRole === 'superadmin' && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Shop / Store</label>
+                      <select
+                        value={formData.shopId || 'main-shop'}
+                        onChange={e => setFormData({ ...formData, shopId: e.target.value })}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md outline-none focus:ring-2 focus:ring-gray-900 bg-white"
+                      >
+                        <option value="main-shop">Main Shop</option>
+                        {shops.filter(s => s.id !== 'main-shop').map(s => (
+                          <option key={s.id} value={s.id}>{s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="flex gap-4">
                     <div className="flex-1">
                       <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
@@ -1001,6 +1018,41 @@ export default function ProductManager({ products, setProducts, apiCategories = 
                       onChange={e => setFormData({...formData, stock: Number(e.target.value)})}
                       className="w-full px-3 py-2 border border-gray-300 rounded-md outline-none focus:ring-2 focus:ring-gray-900"
                     />
+                  </div>
+                  <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-semibold text-gray-700">Product Order Hours (Optional)</label>
+                      {(formData.availableFrom || formData.availableTo) && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, availableFrom: '', availableTo: '' })}
+                          className="text-[11px] font-semibold text-blue-600 hover:underline"
+                        >
+                          Use Shop Hours
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="block text-[11px] text-gray-500 mb-0.5">From</span>
+                        <input
+                          type="time"
+                          value={to24HourInput(formData.availableFrom) || ''}
+                          onChange={e => setFormData({ ...formData, availableFrom: e.target.value ? to12HourDisplay(e.target.value) : '' })}
+                          className="w-full px-2.5 py-1.5 border border-gray-300 rounded-md bg-white text-xs"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-gray-500 mb-0.5">To</span>
+                        <input
+                          type="time"
+                          value={to24HourInput(formData.availableTo) || ''}
+                          onChange={e => setFormData({ ...formData, availableTo: e.target.value ? to12HourDisplay(e.target.value) : '' })}
+                          className="w-full px-2.5 py-1.5 border border-gray-300 rounded-md bg-white text-xs"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-gray-500">Leave blank to follow your shop's open/closing time automatically.</p>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Product Images (Drag & Drop)</label>

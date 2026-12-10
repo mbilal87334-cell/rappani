@@ -12,6 +12,7 @@ import {
   Store,
 } from 'lucide-react';
 import type { Product } from '../App';
+import { evaluateShopOpenStatus } from '../utils/shopTiming';
 
 interface ShopAccent {
   badge: string;
@@ -136,7 +137,8 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
           {shops.map((shop, idx) => {
             const accent = getShopAccent(shop);
             const productCount = products.filter((p) => p.shopId === shop.id).length;
-            const isClosed = shop.status === 'closed' || shop.isOpen === false;
+            const shopOpenInfo = evaluateShopOpenStatus(shop);
+            const isClosed = !shopOpenInfo.isOpen;
             const summary = shop.about || shop.shortDescription || shop.description || accent.tagline;
 
             return (
@@ -180,7 +182,7 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${isClosed ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-                      {isClosed ? 'Closed' : 'Open Now'}
+                      {isClosed ? `Closed • Opens ${shopOpenInfo.openingTime}` : 'Open Now'}
                     </span>
                   </div>
 
@@ -219,10 +221,10 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
                       <Package className="w-3 h-3" />
                       {productCount} {productCount === 1 ? 'Product' : 'Products'}
                     </span>
-                    {shop.openingTime && shop.closingTime && (
+                    {shopOpenInfo.openingTime && shopOpenInfo.closingTime && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-600">
                         <Clock className="w-3 h-3 text-gold-600" />
-                        {shop.openingTime}
+                        {shopOpenInfo.openingTime} – {shopOpenInfo.closingTime}
                       </span>
                     )}
                   </div>
@@ -263,7 +265,8 @@ export const ShopHeroBanner: React.FC<ShopHeroBannerProps> = ({
   getInstagramUrl,
 }) => {
   const accent = getShopAccent(shop);
-  const isClosed = shop?.status === 'closed' || shop?.isOpen === false;
+  const shopOpenInfo = evaluateShopOpenStatus(shop);
+  const isClosed = !shopOpenInfo.isOpen;
 
   return (
     <section className="bg-white rounded-3xl shadow-[0_8px_32px_rgba(11,17,32,0.05)] border border-slate-900/[0.06] overflow-hidden">
@@ -290,7 +293,7 @@ export const ShopHeroBanner: React.FC<ShopHeroBannerProps> = ({
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${isClosed ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-            {isClosed ? 'Closed Now' : 'Open Now'}
+            {isClosed ? `Closed • Opens ${shopOpenInfo.openingTime}` : 'Open Now'}
           </span>
         </div>
 
@@ -336,6 +339,12 @@ export const ShopHeroBanner: React.FC<ShopHeroBannerProps> = ({
 
       {/* About & Quick Contact Actions */}
       <div className="p-4 sm:p-6 bg-white space-y-4">
+        {isClosed && (
+          <div className="flex items-center gap-2.5 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 rounded-2xl text-xs font-semibold">
+            <Clock className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{shopOpenInfo.reason}</span>
+          </div>
+        )}
         {(shop?.about || shop?.address) && (
           <div className="space-y-1.5">
             {shop?.about && (

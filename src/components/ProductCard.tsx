@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Heart, Minus, Plus, ShoppingBag, Star, Store } from 'lucide-react';
+import { Clock, Eye, Heart, Minus, Plus, ShoppingBag, Star, Store } from 'lucide-react';
 import type { Product } from '../App';
 
 interface ProductCardProps {
@@ -7,6 +7,7 @@ interface ProductCardProps {
   cartQuantity: number;
   isFavorite: boolean;
   shopName?: string;
+  closedReason?: string;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   onOpenDetails: (product: Product) => void;
   onQuickView: (product: Product) => void;
@@ -35,6 +36,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   cartQuantity,
   isFavorite,
   shopName,
+  closedReason,
   getOptimizedImageUrl,
   onOpenDetails,
   onQuickView,
@@ -92,6 +94,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {isOutOfStock ? (
             <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">
               Sold Out
+            </span>
+          ) : closedReason ? (
+            <span className="bg-slate-900/85 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm inline-flex items-center gap-1">
+              <Clock className="w-2.5 h-2.5" />
+              Closed
             </span>
           ) : isLowStock ? (
             <span className="bg-amber-500/95 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow-sm">
@@ -184,6 +191,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <span className="inline-flex items-center px-2.5 py-1.5 rounded-xl bg-neutral-100 text-neutral-400 text-[10px] font-bold">
               {outOfStockLabel}
             </span>
+          ) : closedReason ? (
+            <button
+              type="button"
+              onClick={() => onAddToCart(product)}
+              title={closedReason}
+              className="inline-flex items-center gap-1 bg-neutral-100 text-neutral-500 text-[10px] font-bold px-2.5 h-8 sm:h-9 rounded-xl border border-neutral-200 cursor-not-allowed"
+            >
+              <Clock className="w-3 h-3 text-amber-600" />
+              <span>Closed</span>
+            </button>
           ) : cartQuantity > 0 ? (
             <div className="flex items-center bg-primary text-white rounded-xl h-8 sm:h-9 px-1 shadow-sm">
               <button

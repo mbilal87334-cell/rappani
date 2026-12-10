@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Store, MapPin, Phone, Mail, Instagram, Clock, CheckCircle, Loader2, Link as LinkIcon, Camera, LayoutTemplate, ChevronDown } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { evaluateShopOpenStatus, to12HourDisplay, to24HourInput } from '../../utils/shopTiming';
 
 export default function ShopProfile() {
   const [isLoading, setIsLoading] = useState(true);
@@ -331,23 +332,43 @@ export default function ShopProfile() {
                       <label className="block text-sm font-semibold text-stone-700 mb-1">Opening Time</label>
                       <div className="relative">
                         <Clock className="absolute left-3 top-3 w-5 h-5 text-stone-400" />
-                        <input type="text" className="w-full pl-10 pr-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-black" placeholder="09:00 AM" value={profile.openingTime} onChange={e => setProfile({...profile, openingTime: e.target.value})} />
+                        <input
+                          type="time"
+                          className="w-full pl-10 pr-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-black"
+                          value={to24HourInput(profile.openingTime) || '09:00'}
+                          onChange={e => setProfile({ ...profile, openingTime: to12HourDisplay(e.target.value) || '09:00 AM' })}
+                        />
                       </div>
+                      <p className="text-[11px] text-stone-400 mt-1">{profile.openingTime}</p>
                     </div>
                     <div>
                       <label className="block text-sm font-semibold text-stone-700 mb-1">Closing Time</label>
                       <div className="relative">
                         <Clock className="absolute left-3 top-3 w-5 h-5 text-stone-400" />
-                        <input type="text" className="w-full pl-10 pr-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-black" placeholder="09:00 PM" value={profile.closingTime} onChange={e => setProfile({...profile, closingTime: e.target.value})} />
+                        <input
+                          type="time"
+                          className="w-full pl-10 pr-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-black"
+                          value={to24HourInput(profile.closingTime) || '21:00'}
+                          onChange={e => setProfile({ ...profile, closingTime: to12HourDisplay(e.target.value) || '09:00 PM' })}
+                        />
                       </div>
+                      <p className="text-[11px] text-stone-400 mt-1">{profile.closingTime}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                     <label className="relative inline-flex items-center cursor-pointer">
                       <input type="checkbox" className="sr-only peer" checked={profile.isOpen} onChange={e => setProfile({...profile, isOpen: e.target.checked})} />
                       <div className="w-11 h-6 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
-                      <span className="ml-3 text-sm font-bold text-stone-700">Currently Open</span>
+                      <span className="ml-3 text-sm font-bold text-stone-700">Accepting Orders (Manually Open)</span>
                     </label>
+                    {(() => {
+                      const liveStatus = evaluateShopOpenStatus({ ...profile, status: 'active' });
+                      return (
+                        <span className={`text-xs font-bold px-3 py-1 rounded-full ${liveStatus.isOpen ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                          {liveStatus.isOpen ? 'Open Now for Orders' : 'Closed Right Now'}
+                        </span>
+                      );
+                    })()}
                   </div>
                </div>
             </div>

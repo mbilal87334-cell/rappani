@@ -24,6 +24,7 @@ import {
   isTirunelveliPincode,
   validateTirunelveliShippingAddress,
 } from './utils/tirunelveli';
+import { evaluateProductOrderability } from './utils/shopTiming';
 
 
 interface ErrorBoundaryProps {
@@ -80,6 +81,8 @@ export interface Product {
   isVisible?: boolean;
   reviews?: Review[];
   shopId?: string;
+  availableFrom?: string;
+  availableTo?: string;
 }
 
 interface Review {
@@ -425,7 +428,7 @@ interface ViewSnapshot {
 }
 
 // --- Visitor Panel ---
-function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setSettings?: React.Dispatch<React.SetStateAction<Record<string, string>>>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
+function VisitorPanel({ products, settings, setSettings, setPublicShops, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setSettings?: React.Dispatch<React.SetStateAction<Record<string, string>>>, setPublicShops?: React.Dispatch<React.SetStateAction<any[]>>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
     const navigate = useNavigate();
     const location = useLocation();
     const initialViewFromLoc = (location.state as any)?.rappaniView as ViewSnapshot | undefined;
@@ -1216,7 +1219,18 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
         }
       })
       .catch(() => null);
+    fetchPublicShopsApi()
+      .then((shopsList) => {
+        if (Array.isArray(shopsList)) setPublicShops?.(shopsList);
+      })
+      .catch(() => null);
   }, [isCartOpen]);
+
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
 
   const handleSendOtp = async (e: React.MouseEvent) => {
@@ -1685,9 +1699,31 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
     return list.slice(0, 8);
   })();
 
-  const addToCart = (product: Product) => {
+  const getProductOrderability = (product: Product) => {
+    const sid = product?.shopId || 'main-shop';
+    const shop = publicShops.find(s => s.id === sid) || publicShops.find(s => s.id === 'main-shop');
+    return evaluateProductOrderability(product, shop, new Date(nowTick));
+  };
+
+  const cartTimingIssues = Array.from(
+    new Set(
+      cart
+        .map((item) => getProductOrderability(item.product))
+        .filter((res) => !res.allowed)
+        .map((res) => res.reason)
+        .filter(Boolean)
+    )
+  );
+
+  const addToCart = (product: Product): boolean => {
     // If tracking stock and stock is less than 1, do not add
-    if (product.stock !== undefined && product.stock <= 0) return;
+    if (product.stock !== undefined && product.stock <= 0) return false;
+
+    const timingCheck = getProductOrderability(product);
+    if (!timingCheck.allowed) {
+      toast.error(timingCheck.reason);
+      return false;
+    }
 
     setCart(prev => {
       const existing = prev.find(item => item.product.id === product.id);
@@ -1700,6 +1736,7 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
       }
       return [...prev, { product, quantity: 1 }];
     });
+    return true;
     // We do NOT open the cart immediately (setIsCartOpen) for a smoother inline "Add" experience
   };
 
@@ -1745,6 +1782,7 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
     const shopName = product.shopId
       ? publicShops.find(s => s.id === product.shopId)?.name || 'Rappani Store'
       : undefined;
+    const orderCheck = getProductOrderability(product);
 
     return (
       <ProductCard
@@ -1753,13 +1791,15 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
         cartQuantity={qty}
         isFavorite={favorites.includes(product.id)}
         shopName={shopName}
+        closedReason={!orderCheck.allowed ? orderCheck.reason : undefined}
         getOptimizedImageUrl={getPremiumImageUrl}
         onOpenDetails={openProductDetails}
         onQuickView={setQuickViewProduct}
         onToggleFavorite={handleToggleFavorite}
         onAddToCart={(p) => {
-          addToCart(p);
-          toast.success(`Added ${p.name} to cart`);
+          if (addToCart(p)) {
+            toast.success(`Added ${p.name} to cart`);
+          }
         }}
         onUpdateQuantity={updateQuantity}
         outOfStockLabel={t.outOfStock}
@@ -1949,6 +1989,12 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
   };
 
   const processCheckoutAndClearCart = async (paymentMethod: string) => {
+    if (cartTimingIssues.length > 0) {
+      setCheckoutError(cartTimingIssues[0]);
+      toast.error(cartTimingIssues[0]);
+      return false;
+    }
+
     if (!customerName || !customerPhone) {
       setCheckoutError(t.enterDetails);
       return false;
@@ -2028,6 +2074,12 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
 
   const handleWhatsAppCheckout = async () => {
     if (cart.length === 0) return;
+    if (cartTimingIssues.length > 0) {
+      setCheckoutError(cartTimingIssues[0]);
+      toast.error(cartTimingIssues[0]);
+      return false;
+    }
+
     if (!customerName || !customerPhone) {
       toast.error("Please enter your name and phone number!");
       setCheckoutError(t.enterDetails);
@@ -2089,6 +2141,12 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
   };
 
   const handleRazorpayCheckout = async () => {
+    if (cartTimingIssues.length > 0) {
+      toast.error(cartTimingIssues[0]);
+      setCheckoutError(cartTimingIssues[0]);
+      return;
+    }
+
     if (!customerName || customerPhone.length !== 10) {
       toast.error("Please enter a valid Name and 10-digit Phone Number!");
       return;
@@ -2274,6 +2332,12 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
 
   const handleGPayCheckout = async (e: React.MouseEvent<HTMLButtonElement | HTMLAnchorElement>) => {
     e.preventDefault();
+    if (cartTimingIssues.length > 0) {
+      setCheckoutError(cartTimingIssues[0]);
+      toast.error(cartTimingIssues[0]);
+      return false;
+    }
+
     if (!customerName || !customerPhone) {
       setCheckoutError(t.enterDetails);
       toast.error(t.enterDetails);
@@ -3313,8 +3377,7 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
                     onClick={() => {
                       let added = 0;
                       favoriteProducts.forEach(p => {
-                        if (p.stock === undefined || p.stock > 0) {
-                          addToCart(p);
+                        if ((p.stock === undefined || p.stock > 0) && addToCart(p)) {
                           added++;
                         }
                       });
@@ -3796,11 +3859,13 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
                               : { valid: true };
                             const isAddressReady = deliveryMethod === 'pickup' || (!useStructuredAddress && deliveryAddress.trim() && savedValidCheck.valid) || (useStructuredAddress && hasMapPinned && hasAddressFields);
                             const isRadiusBlocked = deliveryMethod === 'home' && radiusServiceability?.checked && radiusServiceability?.pickupConfigured && !radiusServiceability?.withinRadius;
+                            const isTimingBlocked = cartTimingIssues.length > 0;
                             const isCartReady = cart.length > 0;
-                            const isPayReady = isLoggedIn && isAddressReady && !isRadiusBlocked && isCartReady && !isCheckoutProcessing;
+                            const isPayReady = isLoggedIn && isAddressReady && !isRadiusBlocked && !isTimingBlocked && isCartReady && !isCheckoutProcessing;
                             
                             let disabledReason = '';
                             if (!isCartReady) disabledReason = 'Add items to cart first';
+                            else if (isTimingBlocked) disabledReason = `⏰ ${cartTimingIssues[0]}`;
                             else if (!isLoggedIn) disabledReason = 'Please login to place order';
                             else if (isRadiusBlocked) disabledReason = radiusServiceability?.reason || `Outside ${radiusServiceability?.radiusKm || 10} KM instant delivery radius. Switch to Store Pickup.`;
                             else if (deliveryMethod === 'home' && useStructuredAddress && !hasMapPinned) disabledReason = '📍 Pin your Tirunelveli delivery location on map first';
@@ -4066,19 +4131,22 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
         cartQuantity={quickViewProduct ? (cart.find(item => item.product.id === quickViewProduct.id)?.quantity || 0) : 0}
         isFavorite={quickViewProduct ? favorites.includes(quickViewProduct.id) : false}
         shopName={quickViewProduct?.shopId ? (publicShops.find(s => s.id === quickViewProduct.shopId)?.name || 'Rappani Store') : undefined}
+        closedReason={quickViewProduct ? (!getProductOrderability(quickViewProduct).allowed ? getProductOrderability(quickViewProduct).reason : undefined) : undefined}
         whatsappNumber={settings.admin_phone || '918189940301'}
         getOptimizedImageUrl={getPremiumImageUrl}
         onClose={() => setQuickViewProduct(null)}
         onToggleFavorite={handleToggleFavorite}
         onAddToCart={(p) => {
-          addToCart(p);
-          toast.success(`Added ${p.name} to cart`);
+          if (addToCart(p)) {
+            toast.success(`Added ${p.name} to cart`);
+          }
         }}
         onUpdateQuantity={updateQuantity}
         onBuyNow={(p) => {
-          addToCart(p);
-          setQuickViewProduct(null);
-          openTab('cart');
+          if (addToCart(p)) {
+            setQuickViewProduct(null);
+            openTab('cart');
+          }
         }}
         onViewFullDetails={(p) => {
           setQuickViewProduct(null);
@@ -4339,13 +4407,24 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
                    <button type="button" disabled className="flex-1 bg-neutral-200 text-neutral-500 py-3.5 rounded-2xl font-bold text-base cursor-not-allowed">
                      {t.outOfStock}
                    </button>
-                 ) : (
+                 ) : (() => {
+                   const detailTiming = getProductOrderability(selectedProduct);
+                   if (!detailTiming.allowed) {
+                     return (
+                       <button type="button" disabled className="flex-1 bg-amber-50 border border-amber-200 text-amber-800 py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm cursor-not-allowed flex items-center justify-center gap-2">
+                         <Clock className="w-4 h-4 shrink-0" />
+                         <span>{detailTiming.reason}</span>
+                       </button>
+                     );
+                   }
+                   return (
                    <>
                      <button 
                        type="button"
                        onClick={() => {
-                         addToCart(selectedProduct);
-                         toast.success(`Added ${selectedProduct.name} to cart`);
+                         if (addToCart(selectedProduct)) {
+                           toast.success(`Added ${selectedProduct.name} to cart`);
+                         }
                        }}
                        className="flex-1 premium-button-outline py-3.5 rounded-2xl font-bold text-sm sm:text-base gap-2"
                      >
@@ -4354,15 +4433,17 @@ function VisitorPanel({ products, settings, setSettings, setProducts, hasMore, i
                      <button 
                        type="button"
                        onClick={() => {
-                         addToCart(selectedProduct);
-                         openTab('cart');
+                         if (addToCart(selectedProduct)) {
+                           openTab('cart');
+                         }
                        }}
                        className="flex-1 premium-button-gold py-3.5 rounded-2xl font-bold text-sm sm:text-base text-primary gap-2 shadow-md"
                      >
                        <Gift className="w-5 h-5" /> Buy Now
                      </button>
                    </>
-                 )}
+                   );
+                 })()}
                </div>
              </div>
           </motion.div>
@@ -5098,8 +5179,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setSettings={setSettings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
-        <Route path="/" element={<VisitorPanel products={products} settings={settings} setSettings={setSettings} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/" element={<VisitorPanel products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
         <Route path="/admin/*" element={
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="w-8 h-8 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div></div>}>
             <AdminApp orders={orders} products={products} setProducts={setProducts} apiCategories={apiCategories} setApiCategories={setApiCategories} settings={settings} setSettings={setSettings} />

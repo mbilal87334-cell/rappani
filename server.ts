@@ -23,6 +23,7 @@ import { createOrSyncDeliveryTaskForOrder, updateDeliveryTaskStatus } from "./de
 import { ensureDeliveryDefaults } from "./deliveryModels";
 import { registerDeliveryRoutes } from "./deliveryRoutes";
 import { validateTirunelveliShippingAddress } from "./src/utils/tirunelveli";
+import { evaluateProductOrderability, to12HourDisplay } from "./src/utils/shopTiming";
 
 dotenv.config();
 
@@ -130,6 +131,8 @@ const productSchema = new mongoose.Schema({
   tags: { type: [String], default: [] },
   isFeatured: { type: Boolean, default: false },
   isVisible: { type: Boolean, default: true },
+  availableFrom: { type: String, default: '' },
+  availableTo: { type: String, default: '' },
   reviews: [{
     rating: { type: Number, required: true },
     review: { type: String, required: true },
@@ -941,8 +944,8 @@ async function startServer() {
         whatsapp: req.body.whatsapp,
         email: req.body.email,
         instagram: req.body.instagram,
-        openingTime: req.body.openingTime,
-        closingTime: req.body.closingTime,
+        openingTime: req.body.openingTime !== undefined ? (to12HourDisplay(req.body.openingTime) || req.body.openingTime) : undefined,
+        closingTime: req.body.closingTime !== undefined ? (to12HourDisplay(req.body.closingTime) || req.body.closingTime) : undefined,
         isOpen: req.body.isOpen,
       };
 
@@ -995,10 +998,34 @@ async function startServer() {
 
   app.post("/api/products", authenticateToken, verifyShopAdmin, async (req: any, res) => {
     try {
-      const { id, name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, isVisible, brand, sku, description } = req.body;
+      const { id, name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, isVisible, brand, sku, description, availableFrom, availableTo } = req.body;
       const visibleFlag = isVisible !== undefined ? isVisible : true;
       const shopId = req.user.role === 'shopadmin' ? req.user.shopId : (req.body.shopId || 'main-shop');
-      const newProduct = await Product.create({ id, shopId, name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, isVisible: visibleFlag, brand, sku, description });
+      const newProduct = await Product.create({
+        id,
+        shopId,
+        name,
+        category,
+        categoryId,
+        subcategory,
+        subcategoryId,
+        price,
+        discountPrice,
+        deliveryCharge,
+        stock,
+        image,
+        images,
+        videoUrl,
+        features,
+        tags,
+        isFeatured,
+        isVisible: visibleFlag,
+        brand,
+        sku,
+        description,
+        availableFrom: availableFrom ? to12HourDisplay(availableFrom) : '',
+        availableTo: availableTo ? to12HourDisplay(availableTo) : '',
+      });
       res.json(newProduct);
     } catch (err: any) {
       console.error("Product create error:", err);
@@ -1046,9 +1073,14 @@ async function startServer() {
         }
       }
 
-      const { name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, isVisible, brand, sku, description } = req.body;
+      const { name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, isVisible, brand, sku, description, availableFrom, availableTo, shopId } = req.body;
       const updateData: any = { name, category, categoryId, subcategory, subcategoryId, price, discountPrice, deliveryCharge, stock, image, images, videoUrl, features, tags, isFeatured, brand, sku, description };
       if (isVisible !== undefined) updateData.isVisible = isVisible;
+      if (availableFrom !== undefined) updateData.availableFrom = availableFrom ? to12HourDisplay(availableFrom) : '';
+      if (availableTo !== undefined) updateData.availableTo = availableTo ? to12HourDisplay(availableTo) : '';
+      if (req.user.role === 'superadmin' && shopId) {
+        updateData.shopId = shopId;
+      }
       
       await Product.updateOne({ id }, updateData);
       const updatedProduct = await Product.findOne({ id });
@@ -1282,7 +1314,33 @@ async function startServer() {
         { upsert: true }
       );
 
-      const shopIds = [...new Set(items.map((i: any) => i.product?.shopId || i.product?.storeId || 'main-shop'))];
+      const shopIds: string[] = Array.from(new Set<string>(items.map((i: any) => String(i.product?.shopId || i.product?.storeId || 'main-shop'))));
+
+      // Enforce Shop Open/Closing timings & per-product availability timings
+      const productIds: string[] = items.map((i: any) => i.product?.id).filter(Boolean).map(String);
+      const [involvedShops, involvedProducts] = await Promise.all([
+        Shop.find({ id: { $in: [...shopIds, 'main-shop'] } }).lean(),
+        Product.find({ id: { $in: productIds } }).lean(),
+      ]);
+      const shopsById = new Map<string, any>();
+      for (const s of involvedShops) shopsById.set(s.id, s);
+      const productsById = new Map<string, any>();
+      for (const p of involvedProducts) productsById.set(p.id, p);
+
+      const nowCheck = new Date();
+      for (const item of items) {
+        const dbProd = item.product?.id ? productsById.get(item.product.id) : null;
+        const itemProd = dbProd || item.product;
+        const itemShopId = itemProd?.shopId || item.product?.shopId || item.product?.storeId || 'main-shop';
+        const shopDoc = shopsById.get(itemShopId) || shopsById.get('main-shop');
+        const timingCheck = evaluateProductOrderability(itemProd, shopDoc, nowCheck);
+        if (!timingCheck.allowed) {
+          return res.status(400).json({
+            success: false,
+            error: timingCheck.reason,
+          });
+        }
+      }
 
       if (deliveryMethod === 'home') {
         const radiusCheck = await evaluateDeliveryServiceability({
@@ -1919,7 +1977,7 @@ async function startServer() {
     }
   });
 
-  app.delete("/api/products/:id", authenticateToken, async (req, res) => {
+  app.delete("/api/products/:id", authenticateToken, verifyShopAdmin, async (req: any, res) => {
     try {
       const id = req.params.id.trim();
       console.log(`[SERVER] DELETE request for ID: "${id}"`);
@@ -1935,6 +1993,10 @@ async function startServer() {
       if (!product) {
         console.warn(`[SERVER] Product with ID "${id}" not found.`);
         return res.status(404).json({ success: false, error: "Product not found" });
+      }
+
+      if (req.user.role === 'shopadmin' && (product.shopId || 'main-shop') !== req.user.shopId) {
+        return res.status(403).json({ success: false, error: "Access denied to another shop's product" });
       }
 
       // 2. Delete the image from Cloudinary if it exists
@@ -2036,7 +2098,7 @@ async function startServer() {
   // --- Multi-Shop Admin Routes ---
   app.post("/api/admin/shops", authenticateToken, verifySuperAdmin, async (req, res) => {
     try {
-      const { shopName, shopDescription, shopAddress, shopLatitude, shopLongitude, adminName, adminUsername, adminPassword, adminPhone, adminEmail, assignedCategories } = req.body;
+      const { shopName, shopDescription, shopAddress, shopLatitude, shopLongitude, adminName, adminUsername, adminPassword, adminPhone, adminEmail, assignedCategories, openingTime, closingTime, isOpen } = req.body;
       
       const shopId = `shop_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       
@@ -2048,6 +2110,9 @@ async function startServer() {
         location: req.body.location || shopAddress,
         latitude: shopLatitude || '',
         longitude: shopLongitude || '',
+        openingTime: openingTime ? to12HourDisplay(openingTime) : '09:00 AM',
+        closingTime: closingTime ? to12HourDisplay(closingTime) : '09:00 PM',
+        isOpen: isOpen !== undefined ? Boolean(isOpen) : true,
         assignedCategories: assignedCategories || []
       });
 
@@ -2069,19 +2134,24 @@ async function startServer() {
   app.put("/api/admin/shops/:id", authenticateToken, verifySuperAdmin, async (req, res) => {
     try {
       const { id } = req.params;
-      const { shopName, shopDescription, shopAddress, shopLatitude, shopLongitude, adminUsername, adminPassword, adminPhone, adminEmail, assignedCategories } = req.body;
+      const { shopName, shopDescription, shopAddress, shopLatitude, shopLongitude, adminUsername, adminPassword, adminPhone, adminEmail, assignedCategories, openingTime, closingTime, isOpen } = req.body;
       
+      const shopSet: any = {
+        name: shopName,
+        description: shopDescription,
+        address: shopAddress,
+        location: req.body.location || shopAddress,
+        latitude: shopLatitude || '',
+        longitude: shopLongitude || '',
+        assignedCategories: assignedCategories || []
+      };
+      if (openingTime !== undefined) shopSet.openingTime = to12HourDisplay(openingTime) || openingTime;
+      if (closingTime !== undefined) shopSet.closingTime = to12HourDisplay(closingTime) || closingTime;
+      if (isOpen !== undefined) shopSet.isOpen = Boolean(isOpen);
+
       const updatedShop = await Shop.findOneAndUpdate(
         { id },
-        {
-          name: shopName,
-          description: shopDescription,
-          address: shopAddress,
-        location: req.body.location || shopAddress,
-          latitude: shopLatitude || '',
-          longitude: shopLongitude || '',
-          assignedCategories: assignedCategories || []
-        },
+        shopSet,
         { new: true }
       );
 
@@ -2115,7 +2185,7 @@ async function startServer() {
   app.delete("/api/admin/shops/:id", authenticateToken, verifySuperAdmin, async (req, res) => {
     try {
       const { id } = req.params;
-      if (id === 'main_store') {
+      if (id === 'main_store' || id === 'main-shop') {
         return res.status(400).json({ success: false, error: "Main Store cannot be deleted" });
       }
       

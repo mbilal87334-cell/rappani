@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Razorpay from 'razorpay';
 import { validateTirunelveliShippingAddress } from './src/utils/tirunelveli';
+import { evaluateProductOrderability, evaluateShopOpenStatus } from './src/utils/shopTiming';
 import { computeEffectiveDeliveryFee } from './deliveryDistance';
 import {
   formatWhatsAppPhone,
@@ -346,11 +347,14 @@ async function sendShopsMenu(conv: any, channel: 'cloud' | 'baileys') {
     [
       {
         title: tr(lang, 'Rappani Shops', 'ரப்பானி கடைகள்'),
-        rows: shops.slice(0, 10).map((s, i) => ({
-          id: `SHOP_${s.id}`,
-          title: `${i + 1}. ${s.name}`.slice(0, 24),
-          description: `${s.isOpen === false ? 'Closed • ' : ''}${s.location || 'Tirunelveli'}`.slice(0, 72),
-        })),
+        rows: shops.slice(0, 10).map((s, i) => {
+          const st = evaluateShopOpenStatus(s);
+          return {
+            id: `SHOP_${s.id}`,
+            title: `${i + 1}. ${s.name}`.slice(0, 24),
+            description: `${st.isOpen ? `Open (${st.openingTime}-${st.closingTime})` : `Closed • Opens ${st.openingTime}`}`.slice(0, 72),
+          };
+        }),
       },
     ],
     {
@@ -554,11 +558,47 @@ async function sendProductDetail(conv: any, productId: string, channel: 'cloud' 
   );
 }
 
+async function checkCartTimingForWhatsApp(
+  cartItems: Array<{ productId?: string; shopId?: string; name?: string }>
+): Promise<{ allowed: boolean; reason: string }> {
+  const shopIds = [...new Set(cartItems.map((c) => c.shopId || 'main-shop').filter(Boolean))];
+  const productIds = cartItems.map((c) => c.productId).filter(Boolean);
+  const [shops, products]: any[] = await Promise.all([
+    m('Shop').find({ id: { $in: [...shopIds, 'main-shop'] } }).lean(),
+    m('Product').find({ id: { $in: productIds } }).lean(),
+  ]);
+  const shopMap = new Map<string, any>(shops.map((s: any) => [s.id, s]));
+  const prodMap = new Map<string, any>(products.map((p: any) => [p.id, p]));
+  const now = new Date();
+  for (const item of cartItems) {
+    const prod = item.productId ? prodMap.get(item.productId) : null;
+    const sid = prod?.shopId || item.shopId || 'main-shop';
+    const shop = shopMap.get(sid) || shopMap.get('main-shop');
+    const chk = evaluateProductOrderability(prod || { name: item.name }, shop, now);
+    if (!chk.allowed) return { allowed: false, reason: chk.reason };
+  }
+  return { allowed: true, reason: '' };
+}
+
 async function addProductToCart(conv: any, productId: string, qty: number, channel: 'cloud' | 'baileys') {
   const lang = getLang(conv);
   const p: any = await m('Product').findOne({ id: productId }).lean();
   if (!p || p.isVisible === false) {
     await sendCloudText(conv.phone, tr(lang, 'Product not found.', 'பொருள் கிடைக்கவில்லை.'), { preferredChannel: channel });
+    return;
+  }
+
+  const timingCheck = await checkCartTimingForWhatsApp([{ productId: p.id, shopId: p.shopId || 'main-shop', name: p.name }]);
+  if (!timingCheck.allowed) {
+    await sendCloudText(
+      conv.phone,
+      tr(
+        lang,
+        `⏰ ${timingCheck.reason}`,
+        `⏰ ${timingCheck.reason} (கடை திறந்திருக்கும் நேரத்தில் மட்டுமே ஆர்டர் செய்ய முடியும்.)`
+      ),
+      { preferredChannel: channel, shopId: p.shopId }
+    );
     return;
   }
 
@@ -714,6 +754,20 @@ async function startCheckoutFlow(conv: any, channel: 'cloud' | 'baileys') {
     return sendShopsMenu(conv, channel);
   }
 
+  const timing = await checkCartTimingForWhatsApp(conv.cart);
+  if (!timing.allowed) {
+    await sendCloudText(
+      conv.phone,
+      tr(
+        lang,
+        `⏰ ${timing.reason}`,
+        `⏰ ${timing.reason} (கடை திறந்திருக்கும் நேரத்தில் மட்டுமே ஆர்டர் செய்ய முடியும்.)`
+      ),
+      { preferredChannel: channel, shopId: conv.selectedShopId }
+    );
+    return;
+  }
+
   conv.state = 'CHECKOUT_NAME';
   conv.draftOrder = conv.draftOrder || {};
   conv.draftOrder.idempotencyKey = `wa_${conv.phone}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -842,6 +896,21 @@ async function finalizeWhatsAppOrder(conv: any, channel: 'cloud' | 'baileys') {
       await conv.save();
       return;
     }
+  }
+
+  // Enforce Shop & Product Open/Closing timings before stock deduction or payment
+  const finalTiming = await checkCartTimingForWhatsApp(cartItems);
+  if (!finalTiming.allowed) {
+    await sendCloudText(
+      conv.phone,
+      tr(
+        lang,
+        `⏰ Cannot place order right now: ${finalTiming.reason}`,
+        `⏰ தற்போது ஆர்டர் செய்ய முடியாது: ${finalTiming.reason}`
+      ),
+      { preferredChannel: channel }
+    );
+    return sendMainMenu(conv, channel);
   }
 
   // Atomic stock deduction with rollback if any SKU fails
@@ -1275,12 +1344,15 @@ async function buildGroundedStoreContext(conv: any, userMessage: string) {
     deliveryArea: 'Tirunelveli District only (627xxx pincodes) or Store Pickup',
     deliveryChargeOncePerOrderINR: pricing.deliveryCharge,
     freeDeliveryAboveINR: pricing.freeDeliveryAbove,
-    shops: shops.map((s) => ({
-      name: s.name,
-      location: s.location,
-      hours: `${s.openingTime || '9 AM'} - ${s.closingTime || '9 PM'}`,
-      isOpen: s.isOpen !== false,
-    })),
+    shops: shops.map((s) => {
+      const st = evaluateShopOpenStatus(s);
+      return {
+        name: s.name,
+        location: s.location,
+        hours: `${st.openingTime} - ${st.closingTime}`,
+        isOpen: st.isOpen,
+      };
+    }),
     matchingInStockProducts: matchedProducts.map((p) => ({
       name: p.name,
       category: p.category,
