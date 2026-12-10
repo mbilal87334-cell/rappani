@@ -96,9 +96,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               Sold Out
             </span>
           ) : closedReason ? (
-            <span className="bg-slate-900/85 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm inline-flex items-center gap-1">
+            <span className="bg-slate-900/90 text-rose-300 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm inline-flex items-center gap-1">
               <Clock className="w-2.5 h-2.5" />
-              Closed
+              Closed Now
             </span>
           ) : isLowStock ? (
             <span className="bg-amber-500/95 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow-sm">
@@ -164,10 +164,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </button>
 
       {/* Shop Attribution */}
-      {shopName && (
-        <div className="mt-1 mb-2 flex items-center gap-1 text-[10px] font-medium text-neutral-500 min-w-0">
-          <Store className="w-3 h-3 text-gold-600 shrink-0" />
-          <span className="truncate">{shopName}</span>
+      {(shopName || (product.availableFrom && product.availableTo)) && (
+        <div className="mt-1 mb-2 flex items-center justify-between gap-1 text-[10px] font-medium text-neutral-500 min-w-0">
+          {shopName ? (
+            <span className="flex items-center gap-1 min-w-0">
+              <Store className="w-3 h-3 text-gold-600 shrink-0" />
+              <span className="truncate">{shopName}</span>
+            </span>
+          ) : <span />}
+          {product.availableFrom && product.availableTo && (
+            <span className="text-[9px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded shrink-0">
+              {product.availableFrom}–{product.availableTo}
+            </span>
+          )}
         </div>
       )}
 
@@ -196,10 +205,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               type="button"
               onClick={() => onAddToCart(product)}
               title={closedReason}
-              className="inline-flex items-center gap-1 bg-neutral-100 text-neutral-500 text-[10px] font-bold px-2.5 h-8 sm:h-9 rounded-xl border border-neutral-200 cursor-not-allowed"
+              className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 text-[10px] font-bold px-2.5 h-8 sm:h-9 rounded-xl border border-rose-200 cursor-not-allowed"
             >
-              <Clock className="w-3 h-3 text-amber-600" />
-              <span>Closed</span>
+              <Clock className="w-3 h-3 text-rose-600" />
+              <span>Closed Now</span>
             </button>
           ) : cartQuantity > 0 ? (
             <div className="flex items-center bg-primary text-white rounded-xl h-8 sm:h-9 px-1 shadow-sm">

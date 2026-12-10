@@ -24,7 +24,7 @@ import {
   isTirunelveliPincode,
   validateTirunelveliShippingAddress,
 } from './utils/tirunelveli';
-import { evaluateProductOrderability } from './utils/shopTiming';
+import { evaluateProductOrderability, evaluateShopOpenStatus } from './utils/shopTiming';
 
 
 interface ErrorBoundaryProps {
@@ -251,7 +251,7 @@ export async function saveProduct(product: Product, isEditing: boolean) {
 }
 
 export async function fetchPublicShopsApi() {
-  const res = await fetch(`${API_BASE}/public/shops`);
+  const res = await fetch(`${API_BASE}/public/shops`, { cache: 'no-store' });
   if (!res.ok) throw new Error("Failed to fetch public shops");
   return res.json();
 }
@@ -1210,7 +1210,8 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   }, [isCartOpen, locationStatus]);
 
   useEffect(() => {
-    if (!isCartOpen) return;
+    const isRelevant = isCartOpen || currentTab === 'cart' || currentTab === 'shops' || currentTab === 'home';
+    if (!isRelevant) return;
     fetchSettings()
       .then((allSettings) => {
         if (Array.isArray(allSettings)) {
@@ -1224,7 +1225,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
         if (Array.isArray(shopsList)) setPublicShops?.(shopsList);
       })
       .catch(() => null);
-  }, [isCartOpen]);
+  }, [isCartOpen, currentTab]);
 
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
@@ -2376,6 +2377,11 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
 
   const handleGPayConfirm = async () => {
     if (isCheckoutProcessing) return;
+    if (cartTimingIssues.length > 0) {
+      setCheckoutError(cartTimingIssues[0]);
+      toast.error(cartTimingIssues[0]);
+      return;
+    }
     const utrRegex = /^[0-9]{12}$/;
     if (!utrRegex.test(utrNumber.trim())) {
       setCheckoutError('Please enter a valid 12-digit UTR/Ref No. from your bank app.');
@@ -2835,6 +2841,9 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
                       categoriesCount={displayCategories.length}
                       getOptimizedImageUrl={getPremiumImageUrl}
                       isLoading={isLoadingStorefront && products.length === 0}
+                      storeStatus={(activeShopContext || publicShops.find(s => s.id === 'main-shop') || publicShops[0])
+                        ? evaluateShopOpenStatus(activeShopContext || publicShops.find(s => s.id === 'main-shop') || publicShops[0], new Date(nowTick))
+                        : undefined}
                     />
 
                     {/* 2. Modern Horizontal Category Navigation */}
@@ -2853,6 +2862,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
                       <ShopCardsSection
                         shops={publicShops}
                         products={publicProducts}
+                        now={nowTick}
                         isLoading={isLoadingStorefront && publicShops.length === 0}
                         getOptimizedImageUrl={getPremiumImageUrl}
                         onSelectShop={openShopPage}
@@ -2967,6 +2977,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
                           shop={shop}
                           productCount={shopProducts.length}
                           categoryCount={displayCategories.length}
+                          now={nowTick}
                           getOptimizedImageUrl={getPremiumImageUrl}
                           getInstagramUrl={getInstagramUrl}
                         />
@@ -3117,6 +3128,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
             <ShopCardsSection
               shops={publicShops}
               products={publicProducts}
+              now={nowTick}
               isLoading={isLoadingStorefront && publicShops.length === 0}
               getOptimizedImageUrl={getPremiumImageUrl}
               onSelectShop={openShopPage}

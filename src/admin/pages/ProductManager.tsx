@@ -3,7 +3,7 @@ import { Search, Plus, Eye, EyeOff, Edit2, Trash2, Copy, Image as ImageIcon, X, 
 import { Product, saveProduct, deleteProduct } from '../../App';
 import toast from 'react-hot-toast';
 import { fetchWithAuth } from '../../api';
-import { to12HourDisplay, to24HourInput } from '../../utils/shopTiming';
+import { to12HourDisplay, to24HourInput, evaluateProductOrderability } from '../../utils/shopTiming';
 
 export default function ProductManager({ products, setProducts, apiCategories = [] }: { products: Product[], setProducts: any, apiCategories?: any[] }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -35,9 +35,11 @@ export default function ProductManager({ products, setProducts, apiCategories = 
   React.useEffect(() => {
     const token = localStorage.getItem('adminToken');
     if (token) {
+      let role = 'shopadmin';
       try {
         const payload = JSON.parse(atob(token.split('.')[1]));
-        setUserRole(payload.role || 'shopadmin');
+        role = payload.role || 'shopadmin';
+        setUserRole(role);
       } catch (e) {}
 
       fetch('/api/subcategories', { headers: { Authorization: `Bearer ${token}` } })
@@ -47,13 +49,22 @@ export default function ProductManager({ products, setProducts, apiCategories = 
         })
         .catch(console.error);
 
-      fetch('/api/admin/shops', { headers: { Authorization: `Bearer ${token}` } })
-        .then(r => r.json())
-        .then(data => {
-          if (Array.isArray(data)) setShops(data);
-          else if (data.shops && Array.isArray(data.shops)) setShops(data.shops);
-        })
-        .catch(console.error);
+      if (role === 'superadmin') {
+        fetch('/api/admin/shops', { headers: { Authorization: `Bearer ${token}` } })
+          .then(r => r.json())
+          .then(data => {
+            if (Array.isArray(data)) setShops(data);
+            else if (data.shops && Array.isArray(data.shops)) setShops(data.shops);
+          })
+          .catch(console.error);
+      } else {
+        fetch('/api/admin/shop-profile', { headers: { Authorization: `Bearer ${token}` } })
+          .then(r => r.json())
+          .then(data => {
+            if (data?.success && data?.shop) setShops([data.shop]);
+          })
+          .catch(console.error);
+      }
     }
   }, []);
 
@@ -784,6 +795,7 @@ export default function ProductManager({ products, setProducts, apiCategories = 
               <tr>
                 <th className="px-5 py-3 text-center w-24">HERO<br/>SLIDER</th>
                 <th className="px-5 py-3">PRODUCT</th>
+                <th className="px-5 py-3">SHOP &amp; HOURS</th>
                 <th className="px-5 py-3">CATEGORY</th>
                 <th className="px-5 py-3">PRICE</th>
                 <th className="px-5 py-3 text-center">STOCK</th>
@@ -802,7 +814,7 @@ export default function ProductManager({ products, setProducts, apiCategories = 
                       className="w-5 h-5 rounded border-gray-300 text-gray-900 focus:ring-gray-900 cursor-pointer" 
                     />
                   </td>
-                  <td className="px-5 py-4 min-w-[250px]">
+                  <td className="px-5 py-4 min-w-[230px]">
                     <div className="flex items-start gap-3">
                       <div className="w-12 h-12 rounded-lg bg-gray-100 border border-gray-200 overflow-hidden flex-shrink-0 flex items-center justify-center">
                         {product.image ? (
@@ -816,6 +828,28 @@ export default function ProductManager({ products, setProducts, apiCategories = 
                         <p className="text-xs text-gray-500 mt-1">ID: {product.id ? product.id.slice(0,8) : 'N/A'}</p>
                       </div>
                     </div>
+                  </td>
+                  <td className="px-5 py-4 min-w-[180px]">
+                    {(() => {
+                      const prodShop = shops.find(s => s.id === (product.shopId || 'main-shop')) || shops.find(s => s.id === 'main-shop');
+                      const check = evaluateProductOrderability(product, prodShop);
+                      const hasProdHours = Boolean(product.availableFrom && product.availableTo);
+                      return (
+                        <div className="space-y-1">
+                          <span className="inline-block text-xs font-semibold text-gray-800 bg-gray-100 px-2 py-0.5 rounded">
+                            {prodShop?.name || (product.shopId === 'main-shop' || !product.shopId ? 'Main Shop' : product.shopId)}
+                          </span>
+                          <div className="text-[11px] text-gray-500">
+                            {hasProdHours
+                              ? `Item: ${product.availableFrom} – ${product.availableTo}`
+                              : `Shop: ${check.shopStatus.openingTime} – ${check.shopStatus.closingTime}`}
+                          </div>
+                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${check.allowed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                            {check.allowed ? 'Open Now' : 'Closed Now'}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="px-5 py-4 text-gray-600">
                     <div className="max-w-[120px]">
@@ -865,7 +899,7 @@ export default function ProductManager({ products, setProducts, apiCategories = 
               ))}
               {filteredProducts.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-gray-500">
+                  <td colSpan={8} className="px-5 py-12 text-center text-gray-500">
                     No products found.
                   </td>
                 </tr>

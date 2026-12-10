@@ -844,6 +844,7 @@ async function startServer() {
   // API Routes
   app.get("/api/settings", async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const settings = await Setting.find({}, '-_id -__v');
       res.json(settings);
     } catch (err) {
@@ -892,8 +893,9 @@ async function startServer() {
   // Public route to fetch shop locations and details for checkout
   app.get("/api/public/shops", async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       // Fetch active shops with new profile fields
-      const shops = await Shop.find({ status: 'active' }, 'id name address location latitude longitude logo banner about phone whatsapp email instagram openingTime closingTime isOpen').lean();
+      const shops = await Shop.find({ status: { $ne: 'inactive' } }, 'id name address location latitude longitude logo banner about phone whatsapp email instagram openingTime closingTime isOpen status').lean();
       res.json(shops);
     } catch (err) {
       res.status(500).json({ success: false, error: "Server error" });
@@ -971,6 +973,7 @@ async function startServer() {
 
   app.get("/api/products", async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 50;
       const skip = (page - 1) * limit;

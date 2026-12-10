@@ -73,6 +73,7 @@ interface ShopCardsSectionProps {
   shops: any[];
   products: Product[];
   isLoading?: boolean;
+  now?: number;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   onSelectShop: (shopId: string) => void;
   title?: string;
@@ -84,6 +85,7 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
   shops,
   products,
   isLoading = false,
+  now,
   getOptimizedImageUrl,
   onSelectShop,
   title = 'Our Signature Boutiques',
@@ -137,7 +139,7 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
           {shops.map((shop, idx) => {
             const accent = getShopAccent(shop);
             const productCount = products.filter((p) => p.shopId === shop.id).length;
-            const shopOpenInfo = evaluateShopOpenStatus(shop);
+            const shopOpenInfo = evaluateShopOpenStatus(shop, now ? new Date(now) : new Date());
             const isClosed = !shopOpenInfo.isOpen;
             const summary = shop.about || shop.shortDescription || shop.description || accent.tagline;
 
@@ -182,7 +184,7 @@ export const ShopCardsSection: React.FC<ShopCardsSectionProps> = ({
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${isClosed ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-                      {isClosed ? `Closed • Opens ${shopOpenInfo.openingTime}` : 'Open Now'}
+                      {isClosed ? 'Closed Now' : 'Open Now'}
                     </span>
                   </div>
 
@@ -253,6 +255,7 @@ interface ShopHeroBannerProps {
   shop: any;
   productCount: number;
   categoryCount: number;
+  now?: number;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   getInstagramUrl: (handleOrUrl: string) => string;
 }
@@ -261,11 +264,12 @@ export const ShopHeroBanner: React.FC<ShopHeroBannerProps> = ({
   shop,
   productCount,
   categoryCount,
+  now,
   getOptimizedImageUrl,
   getInstagramUrl,
 }) => {
   const accent = getShopAccent(shop);
-  const shopOpenInfo = evaluateShopOpenStatus(shop);
+  const shopOpenInfo = evaluateShopOpenStatus(shop, now ? new Date(now) : new Date());
   const isClosed = !shopOpenInfo.isOpen;
 
   return (
@@ -293,7 +297,7 @@ export const ShopHeroBanner: React.FC<ShopHeroBannerProps> = ({
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${isClosed ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-            {isClosed ? `Closed • Opens ${shopOpenInfo.openingTime}` : 'Open Now'}
+            {isClosed ? 'Closed Now' : 'Open Now'}
           </span>
         </div>
 

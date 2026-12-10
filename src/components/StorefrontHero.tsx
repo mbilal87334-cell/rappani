@@ -39,6 +39,11 @@ interface StorefrontHeroProps {
   categoriesCount: number;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   isLoading?: boolean;
+  storeStatus?: {
+    isOpen: boolean;
+    openingTime: string;
+    closingTime: string;
+  };
 }
 
 export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
@@ -61,6 +66,7 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
   categoriesCount,
   getOptimizedImageUrl,
   isLoading = false,
+  storeStatus,
 }) => {
   const safeSlideIndex = slideProducts.length > 0 ? currentSlide % slideProducts.length : 0;
   const cleanPhone = (whatsappPhone || '918189940301').replace(/\D/g, '');
@@ -75,9 +81,25 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 p-5 sm:p-8 lg:p-10 items-center">
           {/* Left Editorial Column */}
           <div className="lg:col-span-7 space-y-5">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/15 backdrop-blur-md text-[11px] font-semibold tracking-wide text-gold-200">
-              <Sparkles className="w-3.5 h-3.5 text-gold-400 shrink-0" />
-              <span>Rappani Store • Melapalayam Flagship Marketplace</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/15 backdrop-blur-md text-[11px] font-semibold tracking-wide text-gold-200">
+                <Sparkles className="w-3.5 h-3.5 text-gold-400 shrink-0" />
+                <span>Rappani Store • Melapalayam Flagship Marketplace</span>
+              </div>
+              {storeStatus && (
+                <div
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md text-[11px] font-bold border ${
+                    storeStatus.isOpen
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
+                      : 'bg-rose-500/25 text-rose-100 border-rose-400/40'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${storeStatus.isOpen ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                  <span>
+                    {storeStatus.isOpen ? 'Open Now' : 'Closed Now'} • {storeStatus.openingTime} – {storeStatus.closingTime}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3">
