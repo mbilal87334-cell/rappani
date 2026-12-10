@@ -4,9 +4,11 @@ import {
   AlertTriangle,
   Bike,
   CheckCircle,
+  Copy,
   ExternalLink,
   Link2,
   MapPin,
+  MessageCircle,
   Navigation,
   Plus,
   Power,
@@ -157,6 +159,7 @@ export default function DeliveryManager() {
 
   // Manual assign dropdown selection per orderId
   const [manualRiderPick, setManualRiderPick] = useState<Record<string, string>>({});
+  const [lastCreatedRider, setLastCreatedRider] = useState<{ name: string; phone: string; password: string } | null>(null);
 
   const getToken = () => localStorage.getItem('adminToken') || '';
 
@@ -224,7 +227,27 @@ export default function DeliveryManager() {
     es.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
-        if (msg.type === 'delivery_status' || msg.type === 'delivery_location') {
+        if (msg.type === 'delivery_location' && msg.riderId && msg.liveLocation) {
+          setDashboard((prev: any) => {
+            if (!prev) return prev;
+            const partners = (prev.partners || []).map((p: any) =>
+              p.id === msg.riderId
+                ? {
+                    ...p,
+                    currentLat: msg.liveLocation.lat,
+                    currentLng: msg.liveLocation.lng,
+                    lastLocationAt: msg.liveLocation.updatedAt || new Date().toISOString(),
+                  }
+                : p
+            );
+            const tasks = msg.orderId
+              ? (prev.tasks || []).map((t: any) =>
+                  t.orderId === msg.orderId ? { ...t, liveLocation: msg.liveLocation } : t
+                )
+              : prev.tasks;
+            return { ...prev, partners, tasks };
+          });
+        } else if (msg.type === 'delivery_status') {
           loadDashboard();
         }
       } catch {
@@ -265,7 +288,14 @@ export default function DeliveryManager() {
       body: JSON.stringify(payload),
     });
     if (ok) {
-      toast.success(editingRiderId ? 'Rider updated' : 'Delivery partner added');
+      toast.success(editingRiderId ? 'Rider updated' : 'Delivery partner added!');
+      if (!editingRiderId) {
+        setLastCreatedRider({
+          name: payload.name,
+          phone: payload.phone,
+          password: payload.password,
+        });
+      }
       setShowRiderForm(false);
       setEditingRiderId(null);
       setRiderForm({
@@ -685,6 +715,70 @@ export default function DeliveryManager() {
             </div>
           </div>
 
+          {/* Delivery Boy Portal Link & GPS Setup Guide */}
+          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="font-bold text-indigo-950 flex items-center gap-1.5">
+                <Navigation size={14} className="text-indigo-600" />
+                Delivery Boy Login &amp; Live GPS Portal:{' '}
+                <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-[11px]">
+                  {typeof window !== 'undefined' ? `${window.location.origin}/delivery` : '/delivery'}
+                </code>
+              </div>
+              <p className="text-indigo-800">
+                1. Add delivery boy below → 2. Open <strong>/delivery</strong> on the rider&apos;s phone → 3. Sign in with mobile &amp; password → 4. Tap <strong>Share GPS</strong> &amp; Allow Location.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const link = `${window.location.origin}/delivery`;
+                  navigator.clipboard?.writeText(link);
+                  toast.success('Rider Portal link copied!');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-indigo-800 border border-indigo-200 rounded-lg text-xs font-semibold hover:bg-indigo-100"
+              >
+                <Copy size={13} /> Copy Link
+              </button>
+              <a
+                href="/delivery"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700"
+              >
+                <ExternalLink size={13} /> Open Portal
+              </a>
+            </div>
+          </div>
+
+          {lastCreatedRider && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="text-emerald-950">
+                <strong>✅ {lastCreatedRider.name} added!</strong> Send login link to rider ({lastCreatedRider.phone}) so they can open <code>/delivery</code> and tap <strong>Share GPS</strong>.
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`https://wa.me/91${lastCreatedRider.phone.replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+                    `Hello ${lastCreatedRider.name}! Welcome to Rappani Delivery Fleet.\n\n1. Open Rider Portal: ${window.location.origin}/delivery\n2. Mobile: ${lastCreatedRider.phone}\n3. Password: ${lastCreatedRider.password}\n\nAfter login, tap "Share GPS" and Allow Location to receive orders.`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold"
+                >
+                  <MessageCircle size={13} /> Send on WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLastCreatedRider(null)}
+                  className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-emerald-800 font-semibold"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           {showRiderForm && (
             <form onSubmit={handleSaveRider} className="bg-white border border-gray-200 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 shadow-sm">
               <input
@@ -771,21 +865,50 @@ export default function DeliveryManager() {
                     {!p.isActive ? 'Deactivated' : p.activeOrderId ? `On Order #${p.activeOrderId}` : p.isAvailable ? 'Available' : 'Offline'}
                   </span>
                 </div>
-                <div className="text-[11px] text-gray-500 flex items-center justify-between">
+                <div className="text-[11px] text-gray-500 flex items-center justify-between gap-2">
                   <span>Deliveries: <strong>{p.totalDeliveries || 0}</strong></span>
-                  <span>
-                    {p.currentLat ? `GPS: ${Number(p.currentLat).toFixed(4)}, ${Number(p.currentLng).toFixed(4)}` : 'No GPS ping yet'}
-                  </span>
+                  {safeCoord(p.currentLat, -90, 90) !== null && safeCoord(p.currentLng, -180, 180) !== null ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      GPS: {Number(p.currentLat).toFixed(4)}, {Number(p.currentLng).toFixed(4)}
+                      {p.lastLocationAt ? ` (${new Date(p.lastLocationAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })})` : ''}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      Waiting for /delivery GPS
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-100">
                   <button
                     onClick={() => handleToggleRiderActive(p)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold ${
                       p.isActive ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'
                     }`}
                   >
                     {p.isActive ? 'Deactivate' : 'Activate'}
                   </button>
+                  <a
+                    href={`https://wa.me/91${String(p.phone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+                      `Hello ${p.name}! Open Rappani Delivery Portal to share live GPS:\n${typeof window !== 'undefined' ? window.location.origin : 'https://www.rappanistore.com'}/delivery\nLogin Mobile: ${p.phone}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Send /delivery portal link via WhatsApp"
+                    className="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <MessageCircle size={12} /> GPS Link
+                  </a>
+                  {safeCoord(p.currentLat, -90, 90) !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('livemap')}
+                      className="px-2.5 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <MapPin size={12} /> Map
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setEditingRiderId(p.id);

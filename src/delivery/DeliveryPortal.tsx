@@ -16,10 +16,20 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast, Toaster } from 'react-hot-toast';
-import { MapContainer, Marker, Polyline, Popup, TileLayer } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { API_BASE } from '../App';
+
+function MapAutoCenter({ center }: { center: [number, number] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (Number.isFinite(center[0]) && Number.isFinite(center[1])) {
+      map.setView(center);
+    }
+  }, [center[0], center[1], map]);
+  return null;
+}
 
 const riderPinIcon = new L.Icon({
   iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-green.png',
@@ -48,7 +58,11 @@ export default function DeliveryPortal() {
 
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const [lastGpsAt, setLastGpsAt] = useState<string>('');
+  const [gpsError, setGpsError] = useState<string>('');
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [riderCoords, setRiderCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const pingIntervalRef = useRef<number | null>(null);
 
   const riderFetch = async (path: string, options: RequestInit = {}) => {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -78,6 +92,13 @@ export default function DeliveryPortal() {
       setRider(data.rider);
       setActiveTask(data.activeTask);
       setHistory(data.history || []);
+      if (
+        typeof data.rider?.currentLat === 'number' &&
+        typeof data.rider?.currentLng === 'number' &&
+        !riderCoords
+      ) {
+        setRiderCoords({ lat: data.rider.currentLat, lng: data.rider.currentLng });
+      }
     }
   };
 
@@ -89,46 +110,129 @@ export default function DeliveryPortal() {
     }
   }, [token]);
 
-  // Browser GPS tracking strictly while activeTask exists & gpsEnabled is true
-  useEffect(() => {
-    const isTaskActive =
-      activeTask && !['Delivered', 'Cancelled', 'Delivery Failed'].includes(activeTask.status);
+  const sendCoordsToServer = async (pos: GeolocationPosition) => {
+    const { latitude, longitude, heading, speed, accuracy } = pos.coords;
+    setRiderCoords({
+      lat: latitude,
+      lng: longitude,
+      accuracy: typeof accuracy === 'number' ? Math.round(accuracy) : undefined,
+    });
+    setGpsError('');
+    const { ok, data } = await riderFetch('/delivery/rider/location', {
+      method: 'POST',
+      body: JSON.stringify({
+        lat: latitude,
+        lng: longitude,
+        heading: heading ?? null,
+        speed: speed ?? null,
+      }),
+    });
+    if (ok) {
+      setLastGpsAt(new Date().toLocaleTimeString('en-IN'));
+      setRider((prev: any) => (prev ? { ...prev, currentLat: latitude, currentLng: longitude } : prev));
+    } else {
+      setGpsError(data?.error || 'Could not save GPS location to server');
+    }
+  };
 
-    if (!token || !gpsEnabled || !isTaskActive || !navigator.geolocation) {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+  const captureAndSendGps = (showToast = false) => {
+    if (!token) return;
+    if (!navigator.geolocation) {
+      const msg = 'Geolocation is not supported in this browser.';
+      setGpsError(msg);
+      if (showToast) toast.error(msg);
+      setGpsEnabled(false);
+      return;
+    }
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      const msg = 'GPS requires HTTPS. Please open https://www.rappanistore.com/delivery';
+      setGpsError(msg);
+      if (showToast) toast.error(msg);
+      setGpsEnabled(false);
       return;
     }
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude, heading, speed } = pos.coords;
-        await riderFetch('/delivery/rider/location', {
-          method: 'POST',
-          body: JSON.stringify({
-            lat: latitude,
-            lng: longitude,
-            heading: heading ?? null,
-            speed: speed ?? null,
-          }),
-        });
-        setLastGpsAt(new Date().toLocaleTimeString('en-IN'));
+        setGpsBusy(false);
+        await sendCoordsToServer(pos);
+        if (showToast) toast.success('Live GPS shared!');
       },
       (err) => {
-        toast.error(`GPS Error: ${err.message}`);
-        setGpsEnabled(false);
+        if (err.code === 1) {
+          setGpsBusy(false);
+          const msg = 'Location permission denied! Tap the lock icon next to the URL and Allow Location access.';
+          setGpsError(msg);
+          if (showToast) toast.error(msg);
+          setGpsEnabled(false);
+          return;
+        }
+        // Retry once with standard network/Wi-Fi accuracy on indoor timeout/unavailable
+        navigator.geolocation.getCurrentPosition(
+          async (posFallback) => {
+            setGpsBusy(false);
+            await sendCoordsToServer(posFallback);
+            if (showToast) toast.success('Live GPS shared!');
+          },
+          (err2) => {
+            setGpsBusy(false);
+            const msg = err2.code === 1
+              ? 'Location permission denied! Allow Location access in browser settings.'
+              : 'Waiting for GPS signal... Turn ON phone Location/GPS and try outdoors.';
+            setGpsError(msg);
+            if (showToast) toast.error(msg);
+          },
+          { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+        );
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 8000 }
     );
+  };
 
-    return () => {
+  // Stream live GPS whenever rider enables Share GPS (both while waiting Online and during active deliveries)
+  useEffect(() => {
+    const clearTrackers = () => {
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
+      if (pingIntervalRef.current !== null) {
+        window.clearInterval(pingIntervalRef.current);
+        pingIntervalRef.current = null;
+      }
     };
+
+    if (!token || !gpsEnabled) {
+      clearTrackers();
+      return;
+    }
+
+    captureAndSendGps(false);
+
+    if (navigator.geolocation) {
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          void sendCoordsToServer(pos);
+        },
+        (err) => {
+          if (err.code === 1) {
+            setGpsError('Location permission denied! Allow Location in browser settings.');
+            toast.error('Location permission denied');
+            setGpsEnabled(false);
+          } else {
+            setGpsError('Weak GPS signal — retrying automatically...');
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+      );
+    }
+
+    pingIntervalRef.current = window.setInterval(() => {
+      captureAndSendGps(false);
+    }, 15000);
+
+    return clearTrackers;
   }, [token, gpsEnabled, activeTask?.id, activeTask?.status]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -299,29 +403,83 @@ export default function DeliveryPortal() {
       </header>
 
       <main className="max-w-lg mx-auto p-4 space-y-5">
-        {/* GPS Consent & Background Note */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Compass size={18} className={gpsEnabled ? 'text-emerald-600 animate-pulse' : 'text-slate-400'} />
-              <div>
+        {/* GPS Consent & Live Pin Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Compass size={20} className={gpsEnabled ? 'text-emerald-600 animate-spin' : 'text-slate-400'} />
+              <div className="min-w-0">
                 <div className="font-bold text-xs text-slate-900">Live GPS Location Sharing</div>
                 <div className="text-[11px] text-slate-500">
-                  {gpsEnabled ? `Streaming active${lastGpsAt ? ` (last ping ${lastGpsAt})` : ''}` : 'Only shared during active deliveries'}
+                  {gpsEnabled
+                    ? `Live GPS ON${lastGpsAt ? ` • Last ping ${lastGpsAt}` : ' • Getting fix...'}`
+                    : riderCoords
+                    ? `Paused • Last known: ${riderCoords.lat.toFixed(4)}, ${riderCoords.lng.toFixed(4)}`
+                    : 'Tap Share GPS and allow phone Location access'}
                 </div>
               </div>
             </div>
-            <button
-              onClick={() => setGpsEnabled(!gpsEnabled)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                gpsEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
-              }`}
-            >
-              {gpsEnabled ? 'Stop GPS' : 'Share GPS'}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => captureAndSendGps(true)}
+                disabled={gpsBusy}
+                className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+              >
+                {gpsBusy ? 'Locating...' : 'Ping Now'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !gpsEnabled;
+                  setGpsEnabled(next);
+                  if (next) toast.success('Starting live GPS...');
+                  else toast('GPS sharing stopped');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                  gpsEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
+                }`}
+              >
+                {gpsEnabled ? 'Stop GPS' : 'Share GPS'}
+              </button>
+            </div>
           </div>
+
+          {gpsError && (
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] font-semibold text-amber-800 flex items-start gap-2">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+              <span>{gpsError}</span>
+            </div>
+          )}
+
+          {riderCoords && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">
+                <span>
+                  📍 Your Pin: <strong className="font-mono">{riderCoords.lat.toFixed(5)}, {riderCoords.lng.toFixed(5)}</strong>
+                </span>
+                {riderCoords.accuracy && <span>±{riderCoords.accuracy}m</span>}
+              </div>
+              {!activeTask && (
+                <div className="h-36 rounded-xl overflow-hidden border border-slate-200">
+                  <MapContainer
+                    center={[riderCoords.lat, riderCoords.lng]}
+                    zoom={15}
+                    className="h-full w-full"
+                  >
+                    <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                    <MapAutoCenter center={[riderCoords.lat, riderCoords.lng]} />
+                    <Marker position={[riderCoords.lat, riderCoords.lng]} icon={riderPinIcon}>
+                      <Popup>🛵 Your Live GPS Location</Popup>
+                    </Marker>
+                  </MapContainer>
+                </div>
+              )}
+            </div>
+          )}
+
           <p className="text-[10px] text-slate-400">
-            Browser geolocation sends GPS updates while this page is open on an active order. Continuous locked-screen background tracking requires a native mobile app.
+            Browser geolocation sends GPS pings while this page stays open and GPS is enabled (auto-stops when delivery completes). Continuous locked-screen background tracking requires a native mobile app.
           </p>
         </div>
 
@@ -385,12 +543,19 @@ export default function DeliveryPortal() {
                   className="h-full w-full"
                 >
                   <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                  <Marker position={[Number(activeTask.drop.lat), Number(activeTask.drop.lng)]} icon={destPinIcon} />
-                  {activeTask.liveLocation?.lat && activeTask.liveLocation?.lng && (
+                  <Marker position={[Number(activeTask.drop.lat), Number(activeTask.drop.lng)]} icon={destPinIcon}>
+                    <Popup>📍 Customer Drop</Popup>
+                  </Marker>
+                  {(riderCoords || (activeTask.liveLocation?.lat && activeTask.liveLocation?.lng)) && (
                     <Marker
-                      position={[Number(activeTask.liveLocation.lat), Number(activeTask.liveLocation.lng)]}
+                      position={[
+                        Number(riderCoords?.lat ?? activeTask.liveLocation.lat),
+                        Number(riderCoords?.lng ?? activeTask.liveLocation.lng),
+                      ]}
                       icon={riderPinIcon}
-                    />
+                    >
+                      <Popup>🛵 Your Live GPS</Popup>
+                    </Marker>
                   )}
                 </MapContainer>
               </div>

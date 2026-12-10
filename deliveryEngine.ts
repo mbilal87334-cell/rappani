@@ -40,18 +40,25 @@ export function removeAdminStreamSubscriber(client: { res: any; role: string; sh
 
 function broadcastDeliveryEvent(shopId: string, orderId: string, payload: any) {
   const line = `data: ${JSON.stringify(payload)}\n\n`;
-  const oSubs = orderSubscribers.get(orderId);
-  if (oSubs) {
-    for (const res of oSubs) {
-      try {
-        res.write(line);
-      } catch {
-        oSubs.delete(res);
+  if (orderId) {
+    const oSubs = orderSubscribers.get(orderId);
+    if (oSubs) {
+      for (const res of oSubs) {
+        try {
+          res.write(line);
+        } catch {
+          oSubs.delete(res);
+        }
       }
     }
   }
+  const allowedShopIds: string[] = Array.isArray(payload?.shopIds) ? payload.shopIds : [];
   for (const client of adminSubscribers) {
-    if (client.role === 'superadmin' || (client.shopId && client.shopId === shopId)) {
+    if (
+      client.role === 'superadmin' ||
+      shopId === '*' ||
+      (client.shopId && (client.shopId === shopId || allowedShopIds.includes(client.shopId)))
+    ) {
       try {
         client.res.write(line);
       } catch {
@@ -768,21 +775,36 @@ export async function updateRiderGpsLocation(
   lng: number,
   heading?: number | null,
   speed?: number | null
-): Promise<{ success: boolean; activeOrderId?: string | null; trackingActive: boolean }> {
+): Promise<{ success: boolean; activeOrderId?: string | null; trackingActive: boolean; lat?: number; lng?: number }> {
+  const now = new Date();
   const rider: any = await DeliveryPartner.findOneAndUpdate(
     { id: riderId },
-    { $set: { currentLat: lat, currentLng: lng, lastLocationAt: new Date() } },
+    { $set: { currentLat: lat, currentLng: lng, lastLocationAt: now } },
     { new: true }
   );
   if (!rider) return { success: false, trackingActive: false };
 
+  const riderScope = Array.isArray(rider.shopIds) && rider.shopIds.length > 0 ? rider.shopIds[0] : '*';
+
   if (!rider.activeOrderId) {
-    return { success: true, activeOrderId: null, trackingActive: false };
+    broadcastDeliveryEvent(riderScope, '', {
+      type: 'delivery_location',
+      riderId: rider.id,
+      shopIds: rider.shopIds || [],
+      liveLocation: { lat, lng, heading: heading ?? null, speed: speed ?? null, updatedAt: now },
+    });
+    return { success: true, activeOrderId: null, trackingActive: false, lat, lng };
   }
 
   const task: any = await DeliveryTask.findOne({ orderId: rider.activeOrderId });
   if (!task || ['Delivered', 'Cancelled', 'Delivery Failed'].includes(task.status)) {
-    return { success: true, activeOrderId: null, trackingActive: false };
+    broadcastDeliveryEvent(riderScope, '', {
+      type: 'delivery_location',
+      riderId: rider.id,
+      shopIds: rider.shopIds || [],
+      liveLocation: { lat, lng, heading: heading ?? null, speed: speed ?? null, updatedAt: now },
+    });
+    return { success: true, activeOrderId: null, trackingActive: false, lat, lng };
   }
 
   task.liveLocation = {
@@ -790,7 +812,7 @@ export async function updateRiderGpsLocation(
     lng,
     heading: typeof heading === 'number' ? heading : null,
     speed: typeof speed === 'number' ? speed : null,
-    updatedAt: new Date(),
+    updatedAt: now,
   };
   await task.save();
 
@@ -801,5 +823,5 @@ export async function updateRiderGpsLocation(
     riderId: rider.id,
   });
 
-  return { success: true, activeOrderId: task.orderId, trackingActive: true };
+  return { success: true, activeOrderId: task.orderId, trackingActive: true, lat, lng };
 }
