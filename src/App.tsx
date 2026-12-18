@@ -5,6 +5,13 @@ import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, Lo
 import { motion, AnimatePresence } from 'motion/react';
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DeliveryPortal = lazy(() => import('./delivery/DeliveryPortal'));
+const Storefront3DExperience = lazy(() =>
+  import('./components/store3d/Storefront3DExperience').then((m) => ({
+    default: m.Storefront3DExperience,
+  }))
+);
+import { BagDrawer3D } from './components/store3d/BagDrawer3D';
+import type { CameraViewMode } from './components/store3d/Storefront3DExperience';
 import DeliveryTrackerModal from './components/DeliveryTrackerModal';
 import LocationMap from './LocationMap';
 import AddressManager from './AddressManager';
@@ -92,7 +99,7 @@ interface Review {
   createdAt: string;
 }
 
-interface CartItem {
+export interface CartItem {
   product: Product;
   quantity: number;
 }
@@ -418,7 +425,7 @@ function getDistanceInKm(lat1: number, lon1: number, lat2: number, lon2: number)
 
 interface ViewSnapshot {
   shopId: string | null;
-  tab: 'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account';
+  tab: '3d' | 'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account';
   catPage: boolean;
   cat: string;
   productId: string | null;
@@ -1030,9 +1037,15 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [currentTab, setCurrentTab] = useState<'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account'>(
-    () => initialViewFromLoc?.tab || 'home'
+  const [currentTab, setCurrentTab] = useState<'3d' | 'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account'>(
+    () => initialViewFromLoc?.tab || (initialShopId ? 'home' : '3d')
   );
+  const [isBagDrawerOpen, setIsBagDrawerOpen] = useState(false);
+  const [threeDSignal, setThreeDSignal] = useState<{ mode: CameraViewMode; deptId?: string | null; nonce: number }>({
+    mode: 'overview',
+    deptId: null,
+    nonce: 0,
+  });
   const [selectedShopId, setSelectedShopId] = useState<string | null>(() => initialViewFromLoc?.shopId ?? initialShopId ?? null);
 
   const lastRefreshRef = useRef<number>(0);
@@ -1210,7 +1223,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   }, [isCartOpen, locationStatus]);
 
   useEffect(() => {
-    const isRelevant = isCartOpen || currentTab === 'cart' || currentTab === 'shops' || currentTab === 'home';
+    const isRelevant = isCartOpen || currentTab === 'cart' || currentTab === 'shops' || currentTab === 'home' || currentTab === '3d';
     if (!isRelevant) return;
     fetchSettings()
       .then((allSettings) => {
@@ -1418,7 +1431,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
     if (!view) {
       const initialView: ViewSnapshot = {
         shopId: initialShopId || null,
-        tab: 'home',
+        tab: initialShopId ? 'home' : '3d',
         catPage: false,
         cat: 'All',
         productId: null,
@@ -1434,7 +1447,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
     }
 
     setSelectedShopId(view.shopId ?? initialShopId ?? null);
-    setCurrentTab(view.tab || 'home');
+    setCurrentTab(view.tab || (initialShopId ? 'home' : '3d'));
     setShowCategoryProductsPage(Boolean(view.catPage));
     setSelectedCategory(view.cat || 'All');
     setSelectedProduct(view.productId ? (products.find(p => p.id === view.productId) || view.productData || null) : null);
@@ -1514,6 +1527,28 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
       modal: null,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openThreeDView = (mode: CameraViewMode = 'overview', deptId: string | null = null) => {
+    setSelectedShopId(null);
+    setThreeDSignal((prev) => ({ mode, deptId, nonce: prev.nonce + 1 }));
+    if (selectedShopId) {
+      pushView(
+        {
+          shopId: null,
+          tab: '3d',
+          catPage: false,
+          cat: 'All',
+          productId: null,
+          productData: null,
+          zoomImg: null,
+          modal: null,
+        },
+        '/'
+      );
+    } else {
+      openTab('3d', true);
+    }
   };
 
   const openShopPage = (shopId: string) => {
@@ -1717,6 +1752,11 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   );
 
   const addToCart = (product: Product): boolean => {
+    return addQuantityToCart(product, 1);
+  };
+
+  const addQuantityToCart = (product: Product, qty: number): boolean => {
+    const safeQty = Math.max(1, Math.floor(qty || 1));
     // If tracking stock and stock is less than 1, do not add
     if (product.stock !== undefined && product.stock <= 0) return false;
 
@@ -1729,16 +1769,17 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
     setCart(prev => {
       const existing = prev.find(item => item.product.id === product.id);
       if (existing) {
-        // Prevent adding more than stock
         if (product.stock !== undefined && existing.quantity >= product.stock) {
           return prev;
         }
-        return prev.map(item => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+        const nextQty = existing.quantity + safeQty;
+        const clampedQty = product.stock !== undefined ? Math.min(nextQty, product.stock) : nextQty;
+        return prev.map(item => item.product.id === product.id ? { ...item, quantity: clampedQty } : item);
       }
-      return [...prev, { product, quantity: 1 }];
+      const clampedQty = product.stock !== undefined ? Math.min(safeQty, product.stock) : safeQty;
+      return [...prev, { product, quantity: clampedQty }];
     });
     return true;
-    // We do NOT open the cart immediately (setIsCartOpen) for a smoother inline "Add" experience
   };
 
   const updateQuantity = (id: string, overrideQuantity: number) => {
@@ -2435,7 +2476,13 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
 
 
   return (
-    <div className="min-h-screen bg-gold-50 font-sans text-primary flex flex-col relative overflow-x-hidden pb-20 lg:pb-0">
+    <div
+      className={
+        currentTab === '3d' && !selectedShopId
+          ? 'h-dvh overflow-hidden bg-[#F7F1E5] font-sans text-primary flex flex-col relative pb-16 lg:pb-0'
+          : 'min-h-screen bg-gold-50 font-sans text-primary flex flex-col relative overflow-x-hidden pb-20 lg:pb-0'
+      }
+    >
       <Toaster position="top-center" />
 
       {/* Top Campaign Strip (Real Active Offers) */}
@@ -2483,7 +2530,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
               <div className="flex items-center gap-2.5 min-w-0 order-1">
                 <button
                   type="button"
-                  onClick={() => goBackOneStep(() => { setSelectedShopId(null); setCurrentTab('home'); navigate('/'); })}
+                  onClick={() => goBackOneStep(() => { setSelectedShopId(null); setCurrentTab('3d'); navigate('/'); })}
                   aria-label="Back to Rappani Store"
                   className="w-9 h-9 rounded-full bg-neutral-100 hover:bg-neutral-200 text-primary flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
@@ -2516,11 +2563,12 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
               type="button"
               onClick={() => {
                 setSelectedCategory('All');
-                openTab('home', true);
+                openThreeDView('overview');
               }}
+              aria-label="Rappani Store 3D Overview"
               className="flex items-center gap-2.5 cursor-pointer select-none active:scale-95 transition-transform text-left order-1 shrink-0"
             >
-              <div className="w-10 h-10 bg-gradient-to-br from-[#0B1120] to-[#1E293B] border border-gold-500/40 rounded-2xl flex items-center justify-center text-gold-400 font-black text-xl italic shadow-md">
+              <div className="w-10 h-10 bg-gradient-to-br from-[#2E1E16] to-[#4A3224] border border-gold-500/50 rounded-2xl flex items-center justify-center text-gold-400 font-black text-xl italic shadow-md">
                 R
               </div>
               <div>
@@ -2528,7 +2576,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
                   {t.storeName}
                 </h1>
                 <p className="text-[10px] text-gold-600 flex items-center gap-1 tracking-[0.16em] font-bold uppercase mt-1">
-                  Store <Sparkles className="w-2.5 h-2.5 text-gold-500" />
+                  3D Boutique <Sparkles className="w-2.5 h-2.5 text-gold-500" />
                 </p>
               </div>
             </button>
@@ -2539,6 +2587,28 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
             <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-1 order-2">
               <button
                 type="button"
+                onClick={() => openThreeDView('overview')}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  currentTab === '3d' && threeDSignal.mode !== 'explore'
+                    ? 'bg-[#2E1E16] text-[#F5C451] shadow-sm'
+                    : 'text-neutral-600 hover:text-primary hover:bg-neutral-100'
+                }`}
+              >
+                3D View
+              </button>
+              <button
+                type="button"
+                onClick={() => openThreeDView('explore')}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  currentTab === '3d' && threeDSignal.mode === 'explore'
+                    ? 'bg-[#2E1E16] text-[#F5C451] shadow-sm'
+                    : 'text-neutral-600 hover:text-primary hover:bg-neutral-100'
+                }`}
+              >
+                Explore Store
+              </button>
+              <button
+                type="button"
                 onClick={() => openTab('home')}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
                   currentTab === 'home'
@@ -2546,7 +2616,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
                     : 'text-neutral-600 hover:text-primary hover:bg-neutral-100'
                 }`}
               >
-                {t.home}
+                Catalog
               </button>
               <button
                 type="button"
@@ -2764,16 +2834,22 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
 
             <button
               type="button"
-              onClick={() => openTab('cart')}
-              aria-label="Shopping Cart"
+              onClick={() => {
+                if (currentTab === 'cart') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  setIsBagDrawerOpen(true);
+                }
+              }}
+              aria-label="Your Bag"
               className={`relative w-9 h-9 md:w-auto md:px-3.5 rounded-full flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                currentTab === 'cart'
+                currentTab === 'cart' || isBagDrawerOpen
                   ? 'bg-gold-500 text-primary font-bold'
-                  : 'bg-primary text-white hover:bg-primary-light'
+                  : 'bg-[#2E1E16] text-white hover:bg-[#4A3224]'
               }`}
             >
-              <ShoppingCart className="w-4 h-4" />
-              <span className="hidden md:inline text-xs font-bold">Cart</span>
+              <ShoppingBag className="w-4 h-4" />
+              <span className="hidden md:inline text-xs font-bold">Your Bag</span>
               {cartItemsCount > 0 && (
                 <span className="bg-gold-400 text-primary text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center">
                   {cartItemsCount}
@@ -2796,6 +2872,40 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
       </header>
 
       {/* Main Content Area */}
+      {currentTab === '3d' && !selectedShopId ? (
+        <main className="flex-1 min-h-0 w-full flex flex-col relative overflow-hidden">
+          <Suspense
+            fallback={
+              <div className="flex-1 flex flex-col items-center justify-center bg-[#F7F1E5] text-[#2E1E16] p-6">
+                <div className="w-14 h-14 rounded-2xl bg-[#2E1E16] text-[#F5C451] flex items-center justify-center shadow-lg mb-3 animate-pulse">
+                  <Sparkles className="w-7 h-7" />
+                </div>
+                <p className="text-sm font-black tracking-tight">Preparing Rappani Store 3D Showroom...</p>
+              </div>
+            }
+          >
+            <Storefront3DExperience
+              products={products}
+              apiCategories={apiCategories}
+              publicShops={publicShops}
+              cart={cart}
+              requestedModeSignal={threeDSignal}
+              getOptimizedImageUrl={getPremiumImageUrl}
+              getProductOrderability={getProductOrderability}
+              onAddQuantityToCart={(product, qty) => addQuantityToCart(product, qty)}
+              onOpenFullProductDetails={(product) => openProductDetails(product)}
+              onOpenBagDrawer={() => setIsBagDrawerOpen(true)}
+              onSwitchTo2DStore={(categoryOrShop) => {
+                if (categoryOrShop) {
+                  openCategoryProducts(categoryOrShop);
+                } else {
+                  openTab('home');
+                }
+              }}
+            />
+          </Suspense>
+        </main>
+      ) : (
       <main className="max-w-7xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 flex-1 pb-24 lg:pb-12">
         <AnimatePresence mode="wait">
           <motion.div
@@ -4136,6 +4246,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
           </motion.div>
         </AnimatePresence>
       </main>
+      )}
 
       {/* Quick Product Preview Modal */}
       <QuickViewModal
@@ -4494,56 +4605,70 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
         )}
       </AnimatePresence>
 
-      {/* Executive Storefront Footer */}
-      <StorefrontFooter
-        t={t}
-        shops={publicShops}
-        categories={displayCategories}
-        getCategoryName={getCategoryName}
-        onSelectShop={openShopPage}
-        onSelectCategory={openCategoryProducts}
-        onOpenTab={(tab) => openTab(tab)}
-        onOpenModal={(modal) => openModal(modal)}
-        whatsappPhone={settings.admin_phone || '918189940301'}
-        adminEmail={settings.admin_email || ''}
-        getInstagramUrl={getInstagramUrl}
-      />
+      {/* Executive Storefront Footer (hidden in scroll-free 3D desktop/mobile experience) */}
+      {!(currentTab === '3d' && !selectedShopId) && (
+        <StorefrontFooter
+          t={t}
+          shops={publicShops}
+          categories={displayCategories}
+          getCategoryName={getCategoryName}
+          onSelectShop={openShopPage}
+          onSelectCategory={openCategoryProducts}
+          onOpenTab={(tab) => openTab(tab)}
+          onOpenModal={(modal) => openModal(modal)}
+          whatsappPhone={settings.admin_phone || '918189940301'}
+          adminEmail={settings.admin_email || ''}
+          getInstagramUrl={getInstagramUrl}
+        />
+      )}
 
       {/* Floating WhatsApp Concierge Pill */}
-      <a
-        href={`https://wa.me/${settings.admin_phone?.replace(/\D/g, '') || '918189940301'}`}
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Chat on WhatsApp"
-        className="fixed bottom-20 lg:bottom-6 right-4 z-50 bg-emerald-500 hover:bg-emerald-600 text-white p-3.5 rounded-full shadow-[0_10px_28px_rgba(16,185,129,0.4)] hover:scale-105 active:scale-95 transition-all flex items-center justify-center"
-      >
-        <MessageCircle className="w-6 h-6" />
-      </a>
+      {!(currentTab === '3d' && !selectedShopId) && (
+        <a
+          href={`https://wa.me/${settings.admin_phone?.replace(/\D/g, '') || '918189940301'}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Chat on WhatsApp"
+          className="fixed bottom-20 lg:bottom-6 right-4 z-50 bg-emerald-500 hover:bg-emerald-600 text-white p-3.5 rounded-full shadow-[0_10px_28px_rgba(16,185,129,0.4)] hover:scale-105 active:scale-95 transition-all flex items-center justify-center"
+        >
+          <MessageCircle className="w-6 h-6" />
+        </a>
+      )}
 
       {/* Mobile & Tablet Frosted Bottom Dock Navigation */}
       <nav aria-label="Mobile Navigation" className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-2xl border-t border-slate-200/80 pb-safe pt-1.5 px-2 flex justify-around items-center z-50 shadow-[0_-6px_24px_rgba(11,17,32,0.06)] h-16">
+         <button type="button" onClick={() => openThreeDView('overview')} className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === '3d' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
+           <Sparkles className={`w-5 h-5 ${currentTab === '3d' ? 'text-gold-600' : ''}`} />
+           <span className="text-[10px]">3D Store</span>
+         </button>
          <button type="button" onClick={() => openTab('home')} className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'home' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
            <Home className={`w-5 h-5 ${currentTab === 'home' ? 'text-gold-600' : ''}`} />
-           <span className="text-[10px]">Home</span>
-         </button>
-         <button type="button" onClick={() => openTab('shops')} className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'shops' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
-           <Store className={`w-5 h-5 ${currentTab === 'shops' ? 'text-gold-600' : ''}`} />
-           <span className="text-[10px]">Shops</span>
+           <span className="text-[10px]">Catalog</span>
          </button>
          <button type="button" onClick={openCategoriesList} className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'products' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
            <LayoutGrid className={`w-5 h-5 ${currentTab === 'products' ? 'text-gold-600' : ''}`} />
            <span className="text-[10px]">Categories</span>
          </button>
-         <button type="button" onClick={() => openTab('cart')} className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'cart' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
+         <button
+           type="button"
+           onClick={() => {
+             if (currentTab === 'cart') {
+               window.scrollTo({ top: 0, behavior: 'smooth' });
+             } else {
+               setIsBagDrawerOpen(true);
+             }
+           }}
+           className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'cart' || isBagDrawerOpen ? 'text-primary font-bold' : 'text-neutral-400'}`}
+         >
            <div className="relative">
-             <ShoppingCart className={`w-5 h-5 ${currentTab === 'cart' ? 'text-gold-600' : ''}`} />
+             <ShoppingBag className={`w-5 h-5 ${currentTab === 'cart' || isBagDrawerOpen ? 'text-gold-600' : ''}`} />
              {cartItemsCount > 0 && (
                <span className="absolute -top-1.5 -right-2 bg-gold-500 text-primary text-[9px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center border border-white">
                  {cartItemsCount}
                </span>
              )}
            </div>
-           <span className="text-[10px]">Cart</span>
+           <span className="text-[10px]">Bag</span>
          </button>
          <button type="button" onClick={() => openTab('account')} className={`flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 rounded-xl transition-colors cursor-pointer ${currentTab === 'account' ? 'text-primary font-bold' : 'text-neutral-400'}`}>
            <User className={`w-5 h-5 ${currentTab === 'account' ? 'text-gold-600' : ''}`} />
@@ -5073,6 +5198,24 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
           </div>
         </div>
       )}
+
+      {/* Slide-over 3D Storefront Shopping Bag Drawer (Synced to Single Live Cart) */}
+      <BagDrawer3D
+        open={isBagDrawerOpen}
+        cart={cart}
+        subtotal={cartTotalAmount}
+        deliveryFee={deliveryFee}
+        freeDeliveryMinOrder={freeDeliveryMinOrder}
+        configuredDeliveryCharge={configuredDeliveryCharge}
+        totalAmount={finalTotal}
+        getOptimizedImageUrl={getPremiumImageUrl}
+        onClose={() => setIsBagDrawerOpen(false)}
+        onUpdateQuantity={updateQuantity}
+        onProceedToCheckout={() => {
+          setIsBagDrawerOpen(false);
+          openTab('cart');
+        }}
+      />
 
 </div>
   );
