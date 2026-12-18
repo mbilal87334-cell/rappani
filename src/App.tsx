@@ -2889,9 +2889,11 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
               apiCategories={apiCategories}
               publicShops={publicShops}
               cart={cart}
+              favorites={favorites}
               requestedModeSignal={threeDSignal}
               getOptimizedImageUrl={getPremiumImageUrl}
               getProductOrderability={getProductOrderability}
+              onToggleFavorite={handleToggleFavorite}
               onAddQuantityToCart={(product, qty) => addQuantityToCart(product, qty)}
               onOpenFullProductDetails={(product) => openProductDetails(product)}
               onOpenBagDrawer={() => setIsBagDrawerOpen(true)}

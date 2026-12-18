@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Clock, Minus, Plus, ShoppingBag, Store, Tag, X } from 'lucide-react';
+import { CheckCircle2, Clock, Heart, Minus, Plus, ShoppingBag, Store, Tag, X } from 'lucide-react';
 import type { Product } from '../../App';
 
 interface ProductModal3DProps {
@@ -8,8 +8,10 @@ interface ProductModal3DProps {
   shopName?: string;
   closedReason?: string;
   cartQuantity: number;
+  isFavorite?: boolean;
   getOptimizedImageUrl: (url: string, width?: number) => string;
   onClose: () => void;
+  onToggleFavorite?: (productId: string) => void;
   onAddQuantityToCart: (product: Product, qty: number) => boolean;
   onOpenFullDetails: (product: Product) => void;
 }
@@ -19,8 +21,10 @@ export const ProductModal3D: React.FC<ProductModal3DProps> = ({
   shopName,
   closedReason,
   cartQuantity,
+  isFavorite = false,
   getOptimizedImageUrl,
   onClose,
+  onToggleFavorite,
   onAddQuantityToCart,
   onOpenFullDetails,
 }) => {
@@ -75,14 +79,28 @@ export const ProductModal3D: React.FC<ProductModal3DProps> = ({
               <span>•</span>
               <span>{product.category || 'Collection'}</span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close product card"
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(product.id)}
+                  aria-label={isFavorite ? 'Remove from Wishlist' : 'Save to Wishlist'}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    isFavorite ? 'bg-rose-500 text-white' : 'bg-white/10 hover:bg-white/20 text-white'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${isFavorite ? 'fill-white' : ''}`} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close product card"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
