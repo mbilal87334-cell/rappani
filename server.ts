@@ -1093,63 +1093,6 @@ async function startServer() {
     }
   });
 
-  // --- Safe CORS Image Proxy for 3D WebGL Texture Loading ---
-  app.get("/api/image-proxy", async (req, res) => {
-    try {
-      const rawUrl = String(req.query.url || '').trim();
-      if (!rawUrl || rawUrl.length > 2048) {
-        return res.status(400).json({ error: "Invalid image URL" });
-      }
-      let parsed: URL;
-      try {
-        parsed = new URL(rawUrl);
-      } catch {
-        return res.status(400).json({ error: "Malformed URL" });
-      }
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return res.status(400).json({ error: "Unsupported protocol" });
-      }
-      const host = parsed.hostname.toLowerCase();
-      if (
-        host === 'localhost' ||
-        host.endsWith('.local') ||
-        host === '0.0.0.0' ||
-        /^127\./.test(host) ||
-        /^10\./.test(host) ||
-        /^192\.168\./.test(host) ||
-        /^169\.254\./.test(host) ||
-        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-        /^(\[)?(::1|fc|fd|fe80)/i.test(host)
-      ) {
-        return res.status(403).json({ error: "Disallowed host" });
-      }
-
-      const upstream = await fetch(parsed.toString(), {
-        signal: AbortSignal.timeout(8000),
-        headers: { 'User-Agent': 'RappaniStore3D/1.0' },
-      });
-      if (!upstream.ok) {
-        return res.status(upstream.status).end();
-      }
-      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-      if (!contentType.startsWith('image/')) {
-        return res.status(415).json({ error: "Not an image" });
-      }
-      const contentLen = Number(upstream.headers.get('content-length') || 0);
-      if (contentLen > 4 * 1024 * 1024) {
-        return res.status(413).json({ error: "Image too large" });
-      }
-
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('Content-Type', contentType);
-      res.send(buf);
-    } catch {
-      res.status(502).end();
-    }
-  });
-
   // --- Category Routes ---
   app.get("/api/categories", async (req, res) => {
     try {
