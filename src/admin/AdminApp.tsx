@@ -48,9 +48,7 @@ export default function AdminApp({
   }, [isAuthenticated]);
 
   if (!isAuthenticated) {
-    const actualPassword = settings.admin_password || 'rappani123';
-    const actualPhone = settings.admin_phone || '9876543210';
-    return <AdminLogin onLogin={() => setIsAuthenticated(true)} actualPassword={actualPassword} actualPhone={actualPhone} />;
+    return <AdminLogin />;
   }
 
   return (
@@ -89,7 +87,7 @@ export default function AdminApp({
   );
 }
 
-function AdminLogin({ onLogin, actualPassword, actualPhone }: { onLogin: () => void, actualPassword: string, actualPhone: string }) {
+function AdminLogin() {
   const [step, setStep] = useState<'login' | 'otp'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

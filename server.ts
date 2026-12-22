@@ -841,12 +841,32 @@ async function startServer() {
     }
   });
 
-  // API Routes
+  const isSensitiveSecretKey = (key: string) =>
+    /^(admin_password|admin_username|initial_seed|jwt_secret)$/i.test(key) ||
+    /(password|username|secret|token|api_?key|private_?key|otp|credential)/i.test(key);
+
+  const isPublicSafeSettingKey = (key: string) =>
+    !isSensitiveSecretKey(key) && !/^admin_email$/i.test(key);
+
+  // Public Storefront Settings (strictly strips admin credentials, email, and secrets)
   app.get("/api/settings", async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const settings = await Setting.find({}, '-_id -__v');
-      res.json(settings);
+      const safeSettings = settings.filter((s: any) => isPublicSafeSettingKey(String(s?.key || '')));
+      res.json(safeSettings);
+    } catch (err) {
+      res.status(500).json({ success: false, error: "Server error" });
+    }
+  });
+
+  // Super Admin Settings (still never exposes passwords/secrets)
+  app.get("/api/admin/settings", authenticateToken, verifySuperAdmin, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      const settings = await Setting.find({}, '-_id -__v');
+      const adminSafeSettings = settings.filter((s: any) => !isSensitiveSecretKey(String(s?.key || '')));
+      res.json(adminSafeSettings);
     } catch (err) {
       res.status(500).json({ success: false, error: "Server error" });
     }

@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Save, Store, Globe, MapPin, Phone } from 'lucide-react';
-import { updateSetting } from '../../App';
+import { fetchWithAuth, updateSetting } from '../../App';
 import LocationMap from '../../LocationMap';
 
 export default function WebsiteSettings({ settings, setSettings }: { settings: any, setSettings: any }) {
   const [storeName, setStoreName] = useState(settings.store_name || 'Rappani Store');
   const [storeTagline, setStoreTagline] = useState(settings.store_tagline || 'Premium Stationery & Fancy Items');
   const [adminPhone, setAdminPhone] = useState(settings.admin_phone || '+91 87547 50013');
-  const [adminEmail, setAdminEmail] = useState(settings.admin_email || 'admin@rappani.in');
+  const [adminEmail, setAdminEmail] = useState(settings.admin_email || '');
   const [storeAddress, setStoreAddress] = useState(settings.store_address || 'Rappani Store, Main Street, TN, India');
   const [metaDesc, setMetaDesc] = useState(settings.meta_description || 'Discover a wide range of premium stationery, beautiful gifts, and fancy items for all your needs.');
   const [deliveryCharge, setDeliveryCharge] = useState(
@@ -19,6 +19,17 @@ export default function WebsiteSettings({ settings, setSettings }: { settings: a
       : '0'
   );
   const [showMap, setShowMap] = useState(false);
+
+  useEffect(() => {
+    fetchWithAuth('/api/admin/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (!Array.isArray(rows)) return;
+        const emailRow = rows.find((item: any) => item?.key === 'admin_email');
+        if (emailRow?.value !== undefined) setAdminEmail(String(emailRow.value));
+      })
+      .catch(() => null);
+  }, []);
 
   useEffect(() => {
     if (!settings) return;
