@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'rappani-static-v1';
-const ASSETS_CACHE = 'rappani-assets-v1';
+const STATIC_CACHE = 'rappani-static-v2';
+const ASSETS_CACHE = 'rappani-assets-v2';
 const VALID_CACHES = [STATIC_CACHE, ASSETS_CACHE];
 
 const ESSENTIAL_SHELL_URLS = [
@@ -8,8 +8,25 @@ const ESSENTIAL_SHELL_URLS = [
   '/offline.html',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
+  '/icons/icon-maskable-512x512.png',
   '/icons/apple-touch-icon.png',
 ];
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/orders';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ('focus' in client) {
+          client.navigate?.(targetUrl);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow?.(targetUrl);
+    })
+  );
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

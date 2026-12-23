@@ -429,7 +429,7 @@ interface ViewSnapshot {
 }
 
 // --- Visitor Panel ---
-function VisitorPanel({ products, settings, setSettings, setPublicShops, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setSettings?: React.Dispatch<React.SetStateAction<Record<string, string>>>, setPublicShops?: React.Dispatch<React.SetStateAction<any[]>>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
+function VisitorPanel({ products, settings, setSettings, setPublicShops, setProducts, hasMore, isLoadingMore, loadMoreProducts, apiCategories, setOrders, publicShops = [], initialShopId, initialProductId, initialOrdersView = false, onRefreshStorefront, isLoadingStorefront = false }: { products: Product[], settings: Record<string, string>, setSettings?: React.Dispatch<React.SetStateAction<Record<string, string>>>, setPublicShops?: React.Dispatch<React.SetStateAction<any[]>>, setProducts: React.Dispatch<React.SetStateAction<Product[]>>, hasMore?: boolean, isLoadingMore?: boolean, loadMoreProducts?: () => void, apiCategories: any[], setOrders: React.Dispatch<React.SetStateAction<any[]>>, publicShops?: any[], initialShopId?: string, initialProductId?: string, initialOrdersView?: boolean, onRefreshStorefront?: () => void, isLoadingStorefront?: boolean }) {
     const navigate = useNavigate();
     const location = useLocation();
     const initialViewFromLoc = (location.state as any)?.rappaniView as ViewSnapshot | undefined;
@@ -1031,8 +1031,15 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const deepLinkParams = new URLSearchParams(location.search);
+  const deepLinkProductId = initialProductId || deepLinkParams.get('product') || null;
+  const deepLinkOrders =
+    initialOrdersView ||
+    deepLinkParams.get('tab') === 'orders' ||
+    deepLinkParams.has('order');
   const requestedShortcutTab = (() => {
-    const raw = new URLSearchParams(location.search).get('tab');
+    const raw = deepLinkParams.get('tab');
+    if (raw === 'orders' || deepLinkOrders) return 'account';
     return raw && ['home', 'shops', 'products', 'cart', 'favorites', 'account'].includes(raw)
       ? (raw as ViewSnapshot['tab'])
       : null;
@@ -1420,6 +1427,17 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
       )
     : displayCategories;
 
+  const resolvedDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepLinkProductId || products.length === 0) return;
+    if (resolvedDeepLinkRef.current === deepLinkProductId) return;
+    const match = products.find((p) => p.id === deepLinkProductId);
+    if (match) {
+      resolvedDeepLinkRef.current = deepLinkProductId;
+      setSelectedProduct(match);
+    }
+  }, [deepLinkProductId, products]);
+
   useEffect(() => {
     const locState = location.state as any;
     const view = locState?.rappaniView as ViewSnapshot | undefined;
@@ -1429,10 +1447,10 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
         tab: requestedShortcutTab || 'home',
         catPage: false,
         cat: 'All',
-        productId: null,
-        productData: null,
+        productId: deepLinkProductId || null,
+        productData: deepLinkProductId ? (products.find(p => p.id === deepLinkProductId) || null) : null,
         zoomImg: null,
-        modal: null,
+        modal: deepLinkOrders ? 'orders' : null,
       };
       navigate(location.pathname + location.search, {
         replace: true,
@@ -5201,6 +5219,11 @@ function StoreRoute(props: any) {
   return <VisitorPanel {...props} initialShopId={shopId} />;
 }
 
+function ProductDeepLinkRoute(props: any) {
+  const { productId } = useParams<{ productId: string }>();
+  return <VisitorPanel {...props} initialProductId={productId} />;
+}
+
 export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -5299,6 +5322,8 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/store/:shopId" element={<StoreRoute products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/product/:productId" element={<ProductDeepLinkRoute products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
+        <Route path="/orders" element={<VisitorPanel products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} initialOrdersView={true} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
         <Route path="/" element={<VisitorPanel products={products} settings={settings} setSettings={setSettings} setPublicShops={setPublicShops} setProducts={setProducts} hasMore={hasMore} isLoadingMore={isLoadingMore} loadMoreProducts={loadMoreProducts} apiCategories={apiCategories} setOrders={setOrders} publicShops={publicShops} onRefreshStorefront={refreshStorefrontData} isLoadingStorefront={isLoading} />} />
         <Route path="/admin/*" element={
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="w-8 h-8 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div></div>}>

@@ -1,5 +1,5 @@
 {
-  "packageId": "com.rappanistore.app",
+  "packageId": "com.rappani.store",
   "host": "www.rappanistore.com",
   "name": "Rappani Store",
   "launcherName": "Rappani",
@@ -38,7 +38,7 @@
     {
       "name": "My Orders",
       "shortName": "Orders",
-      "url": "https://www.rappanistore.com/?tab=account",
+      "url": "https://www.rappanistore.com/orders",
       "chosenIconUrl": "https://www.rappanistore.com/icons/icon-192x192.png"
     }
   ],

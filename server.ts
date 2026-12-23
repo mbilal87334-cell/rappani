@@ -2298,7 +2298,7 @@ async function startServer() {
 
   // Trusted Web Activity (Android TWA) Digital Asset Links endpoint
   app.get("/.well-known/assetlinks.json", async (_req, res) => {
-    const pkg = process.env.ANDROID_PACKAGE_NAME || "com.rappanistore.app";
+    const pkg = process.env.ANDROID_PACKAGE_NAME || "com.rappani.store";
     const rawFps = (process.env.ANDROID_SHA256_FINGERPRINT || "")
       .split(",")
       .map((s) => s.trim())
