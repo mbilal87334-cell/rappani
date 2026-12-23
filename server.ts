@@ -279,35 +279,6 @@ export const WhatsAppAuth = mongoose.model("WhatsAppAuth", whatsAppAuthSchema);
 
 async function startServer() {
   const app = express();
-  app.get("/api/logs", (req, res) => {
-    res.type("text/plain").send(serverLogs.join('\n'));
-  });
-
-  app.get("/api/test-whatsapp", async (req, res) => {
-    try {
-      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-      const to = req.query.to || "918189940301";
-      
-      const response = await fetch(`https://graph.facebook.com/v17.0/${phoneNumberId}/messages`, {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to: to,
-          type: "text",
-          text: { body: "Hello from Rappani Store! This is a test message to confirm your API is working correctly." }
-        })
-      });
-      const data = await response.json();
-      res.json({ status: response.status, data });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5001;
   const uploadsDir = path.join(ROOT_DIR, "public", "uploads");
 
@@ -319,34 +290,46 @@ async function startServer() {
     },
   }));
 
-  // Connect to MongoDB
-  try {
-    await mongoose.connect(MONGODB_URI);
-    dbConnectionState = "connected";
-    console.log("Connected to MongoDB Cloud Database");
-    await seedInitialData();
-    await ensureWhatsAppDefaults();
-    await ensureDeliveryDefaults();
+  const initDatabaseAndServices = async () => {
+    try {
+      await mongoose.connect(MONGODB_URI, {
+        serverSelectionTimeoutMS: 10000,
+        maxPoolSize: 10,
+      });
+      dbConnectionState = "connected";
+      dbConnectionError = "";
+      console.log("Connected to MongoDB Cloud Database");
+      await seedInitialData();
+      await ensureWhatsAppDefaults();
+      await ensureDeliveryDefaults();
 
-    // Route incoming Baileys personal/business chats through unified WhatsApp AI engine
-    setBaileysIncomingHandler(async (incoming) => {
-      await processInboundWhatsAppMessage({ ...incoming, channel: 'baileys' });
-    });
+      // Route incoming Baileys personal/business chats through unified WhatsApp AI engine
+      setBaileysIncomingHandler(async (incoming) => {
+        await processInboundWhatsAppMessage({ ...incoming, channel: 'baileys' });
+      });
 
-    // Failed outbound WhatsApp message retry scheduler (every 60s)
-    setInterval(() => {
-      processFailedMessageRetries().catch(() => null);
-    }, 60_000);
+      // Failed outbound WhatsApp message retry scheduler (every 60s)
+      setInterval(() => {
+        processFailedMessageRetries().catch(() => null);
+      }, 60_000);
 
-    // Start WhatsApp Bot
-    connectToWhatsApp().catch(err => console.error("WhatsApp Bot Error:", err));
-  } catch (error: any) {
-    dbConnectionState = "error";
-    dbConnectionError = error?.message || String(error);
-    console.error("MongoDB connection Error:", error);
-  }
+      // Start WhatsApp Bot unless explicitly disabled in test/local probes
+      if (process.env.DISABLE_BAILEYS !== "true") {
+        connectToWhatsApp().catch(err => console.error("WhatsApp Bot Error:", err));
+      }
+    } catch (error: any) {
+      dbConnectionState = "error";
+      dbConnectionError = error?.message || String(error);
+      console.error("MongoDB connection Error:", error);
+    }
+  };
+  void initDatabaseAndServices();
 
-  // Health/Debug Route
+  // Health/Debug Routes (Render healthcheck compatible)
+  app.get("/healthz", (_req, res) => {
+    res.status(200).json({ status: "ok", dbConnectionState });
+  });
+
   app.get("/api/health", (req, res) => {
     res.json({
       status: "ok",
@@ -380,13 +363,17 @@ async function startServer() {
     });
   });
 
-  // Heartbeat ping interval to keep connections alive on Render/Heroku
+  // Heartbeat ping interval to keep connections alive & prune closed SSE clients
   setInterval(() => {
-    sseClients.forEach(client => {
+    sseClients = sseClients.filter((client) => {
+      if (!client?.res || client.res.writableEnded || client.res.destroyed) {
+        return false;
+      }
       try {
         client.res.write(`: heartbeat\n\n`);
-      } catch (err) {
-        // Ignored
+        return true;
+      } catch {
+        return false;
       }
     });
   }, 20000);
@@ -474,9 +461,7 @@ async function startServer() {
           console.error("Failed to send WhatsApp OTP:", e);
         }
 
-        console.log(`\n\n================================`);
-        console.log(`🔐 ADMIN OTP GENERATED: ${otp}`);
-        console.log(`================================\n\n`);
+        console.log(`🔐 Admin login OTP generated and dispatched (sent=${sent})`);
 
         res.json({ 
           success: true, 
@@ -571,9 +556,7 @@ async function startServer() {
         console.error("Failed to resend WhatsApp OTP:", e);
       }
 
-      console.log(`\n\n================================`);
-      console.log(`🔐 ADMIN OTP RESENT: ${newOtp}`);
-      console.log(`================================\n\n`);
+      console.log(`🔐 Admin login OTP resent (sent=${sent})`);
 
       res.json({ 
         success: true, 
@@ -759,6 +742,36 @@ async function startServer() {
     }
     next();
   };
+
+  // Super Admin-only diagnostics & WhatsApp API test routes
+  app.get("/api/logs", authenticateToken, verifySuperAdmin, (req, res) => {
+    res.type("text/plain").send(serverLogs.join('\n'));
+  });
+
+  app.get("/api/test-whatsapp", authenticateToken, verifySuperAdmin, async (req, res) => {
+    try {
+      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+      const to = req.query.to || "918189940301";
+      const response = await fetch(`https://graph.facebook.com/v17.0/${phoneNumberId}/messages`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: to,
+          type: "text",
+          text: { body: "Hello from Rappani Store! This is a test message to confirm your API is working correctly." }
+        })
+      });
+      const data = await response.json();
+      res.json({ status: response.status, data });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
 
   // User Profile Routes
   app.get("/api/user/me", authenticateToken, async (req: any, res) => {
@@ -2283,17 +2296,31 @@ async function startServer() {
   // Serve uploaded files
   app.use("/uploads", express.static(uploadsDir));
 
-  // Vite middleware for development
-  if (process.env.NODE_ENV !== "production") {
+  // Serve pre-built production bundle when running compiled dist/server.js or NODE_ENV=production
+  const isProductionRuntime =
+    process.env.NODE_ENV === "production" || path.basename(__filename) === "server.js";
+
+  if (!isProductionRuntime) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(ROOT_DIR, "dist")));
+    const distPath = path.join(ROOT_DIR, "dist");
+    app.use(
+      express.static(distPath, {
+        maxAge: "7d",
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith("index.html")) {
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          }
+        },
+      })
+    );
     app.get("*", (req, res) => {
-      res.sendFile(path.join(ROOT_DIR, "dist", "index.html"));
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
