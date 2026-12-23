@@ -1,8 +1,9 @@
 import React, {  useState, useEffect, useRef, lazy, Suspense  } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Routes, Route, Link, useNavigate, Navigate, useParams, useLocation } from 'react-router-dom';
-import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock, Tag, Flame, SlidersHorizontal, ArrowUpDown, ChevronLeft } from 'lucide-react';
+import { Phone, ArrowLeft, Mail, Instagram, MessageCircle, MapPin, Map, Lock, LogOut, Plus, Edit, Trash2, Store, ShoppingBag, Menu, X, Camera, Aperture, Globe, Database, Search, ArrowUp, Package, LayoutGrid, ShoppingCart, Minus, Image, ShieldCheck, Gift, Sparkles, Sticker, Rocket, Coffee, Eye, Star, TrendingUp, CheckCircle2, Info , Home, Heart, User, ChevronRight, CreditCard, Briefcase, Ticket, Navigation, Smartphone, Clock, Tag, Flame, SlidersHorizontal, ArrowUpDown, ChevronLeft, Download, WifiOff, Share } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { usePwaInstall } from './hooks/usePwaInstall';
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DeliveryPortal = lazy(() => import('./delivery/DeliveryPortal'));
 import DeliveryTrackerModal from './components/DeliveryTrackerModal';
@@ -1030,8 +1031,15 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const requestedShortcutTab = (() => {
+    const raw = new URLSearchParams(location.search).get('tab');
+    return raw && ['home', 'shops', 'products', 'cart', 'favorites', 'account'].includes(raw)
+      ? (raw as ViewSnapshot['tab'])
+      : null;
+  })();
+  const pwa = usePwaInstall();
   const [currentTab, setCurrentTab] = useState<'home' | 'shops' | 'products' | 'cart' | 'favorites' | 'account'>(
-    () => initialViewFromLoc?.tab || 'home'
+    () => initialViewFromLoc?.tab || requestedShortcutTab || 'home'
   );
   const [selectedShopId, setSelectedShopId] = useState<string | null>(() => initialViewFromLoc?.shopId ?? initialShopId ?? null);
 
@@ -1418,7 +1426,7 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
     if (!view) {
       const initialView: ViewSnapshot = {
         shopId: initialShopId || null,
-        tab: 'home',
+        tab: requestedShortcutTab || 'home',
         catPage: false,
         cat: 'All',
         productId: null,
@@ -2438,6 +2446,17 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
     <div className="min-h-screen bg-gold-50 font-sans text-primary flex flex-col relative overflow-x-hidden pb-20 lg:pb-0">
       <Toaster position="top-center" />
 
+      {/* Offline Status Strip */}
+      {pwa.isOffline && (
+        <div
+          role="status"
+          className="bg-amber-950 text-amber-100 py-1.5 px-3 text-xs font-semibold flex items-center justify-center gap-2 z-[60]"
+        >
+          <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>You are offline — showing saved view. Reconnect to load live stock or place orders.</span>
+        </div>
+      )}
+
       {/* Top Campaign Strip (Real Active Offers) */}
       {activeOffers.length > 0 && !isSearching && (
         <div className="bg-gradient-to-r from-[#0B1120] via-[#17213E] to-[#0B1120] text-slate-100 py-2 px-3 sm:px-6 border-b border-gold-500/25 relative z-[55]">
@@ -2742,8 +2761,20 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
             </div>
           )}
 
-          {/* Right Utility Actions (Wishlist, Cart, Account) */}
+          {/* Right Utility Actions (Install App, Wishlist, Cart, Account) */}
           <div className="flex items-center gap-2 order-2 md:order-4 shrink-0">
+            {pwa.canInstall && !pwa.isInstalled && (
+              <button
+                type="button"
+                onClick={() => void pwa.promptInstall()}
+                aria-label="Install App"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full bg-gold-100 hover:bg-gold-200 border border-gold-300 text-gold-900 text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-gold-700 shrink-0" />
+                <span className="hidden sm:inline">Install App</span>
+                <span className="sm:hidden text-[11px]">App</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openTab('favorites')}
@@ -4493,6 +4524,82 @@ function VisitorPanel({ products, settings, setSettings, setPublicShops, setProd
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Android PWA Install Prompt Banner */}
+      {pwa.hasNativePrompt && !pwa.isInstalled && !pwa.bannerDismissed && (
+        <div
+          role="region"
+          aria-label="Install Rappani Store App"
+          className="fixed bottom-20 left-3 right-3 sm:left-auto sm:right-6 sm:w-80 z-40 bg-[#0B1120] text-white rounded-2xl border border-gold-500/40 shadow-2xl p-3 flex items-center gap-3"
+        >
+          <img
+            src="/icons/icon-192x192.png"
+            alt="Rappani Store"
+            className="w-10 h-10 rounded-xl shrink-0 border border-gold-400/30"
+          />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-extrabold text-white truncate">Install Rappani App</p>
+            <p className="text-[11px] text-slate-300 truncate">Faster shopping &amp; order tracking</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void pwa.promptInstall()}
+            className="px-3 py-1.5 rounded-xl bg-gold-400 hover:bg-gold-300 text-primary text-xs font-black shrink-0 cursor-pointer"
+          >
+            Install
+          </button>
+          <button
+            type="button"
+            onClick={pwa.dismissBanner}
+            aria-label="Dismiss install banner"
+            className="p-1 text-slate-400 hover:text-white shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* iOS Safari Add to Home Screen Helper */}
+      {pwa.showIosGuide && (
+        <div
+          className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+          onClick={() => pwa.setShowIosGuide(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-left"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img src="/icons/icon-192x192.png" alt="Rappani" className="w-10 h-10 rounded-xl" />
+                <div>
+                  <h3 className="font-black text-base text-primary">Install Rappani App</h3>
+                  <p className="text-xs text-neutral-500">Add to your iPhone Home Screen</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => pwa.setShowIosGuide(false)}
+                aria-label="Close install instructions"
+                className="p-1.5 rounded-full bg-neutral-100 text-neutral-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ol className="text-xs text-neutral-700 space-y-2 list-decimal pl-4">
+              <li>
+                Tap the <Share className="w-3.5 h-3.5 inline mx-1 text-blue-600" /> <strong>Share</strong> button in Safari.
+              </li>
+              <li>
+                Scroll down and tap <strong>Add to Home Screen</strong>.
+              </li>
+              <li>
+                Tap <strong>Add</strong> at the top-right to install Rappani Store.
+              </li>
+            </ol>
+          </div>
+        </div>
+      )}
 
       {/* Executive Storefront Footer */}
       <StorefrontFooter

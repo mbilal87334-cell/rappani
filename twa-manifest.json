@@ -1,0 +1,63 @@
+{
+  "packageId": "com.rappanistore.app",
+  "host": "www.rappanistore.com",
+  "name": "Rappani Store",
+  "launcherName": "Rappani",
+  "display": "standalone",
+  "themeColor": "#0B1120",
+  "themeColorDark": "#0B1120",
+  "navigationColor": "#0B1120",
+  "navigationColorDark": "#0B1120",
+  "navigationDividerColor": "#0B1120",
+  "navigationDividerColorDark": "#0B1120",
+  "backgroundColor": "#FAF9F6",
+  "enableNotifications": true,
+  "startUrl": "/?source=pwa",
+  "iconUrl": "https://www.rappanistore.com/icons/icon-512x512.png",
+  "maskableIconUrl": "https://www.rappanistore.com/icons/icon-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "rappani"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Browse Shops",
+      "shortName": "Shops",
+      "url": "https://www.rappanistore.com/?tab=shops",
+      "chosenIconUrl": "https://www.rappanistore.com/icons/icon-192x192.png"
+    },
+    {
+      "name": "Shopping Cart",
+      "shortName": "Cart",
+      "url": "https://www.rappanistore.com/?tab=cart",
+      "chosenIconUrl": "https://www.rappanistore.com/icons/icon-192x192.png"
+    },
+    {
+      "name": "My Orders",
+      "shortName": "Orders",
+      "url": "https://www.rappanistore.com/?tab=account",
+      "chosenIconUrl": "https://www.rappanistore.com/icons/icon-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://www.rappanistore.com/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    },
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": "true",
+  "isChromeOSOnly": false,
+  "orientation": "portrait-primary",
+  "fingerprints": []
+}

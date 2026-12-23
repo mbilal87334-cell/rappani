@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B1120" />
+    <title>Offline - Rappani Store</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #FAF9F6;
+        color: #0B1120;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: #FFFFFF;
+        border: 1px solid #EBDCA8;
+        border-radius: 24px;
+        padding: 32px 24px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(11, 17, 32, 0.08);
+      }
+      .logo {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        margin: 0 auto 16px;
+        display: block;
+        background: #0B1120;
+        padding: 6px;
+        object-fit: contain;
+      }
+      .badge {
+        display: inline-block;
+        background: #F5EED8;
+        color: #85660D;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 5px 12px;
+        border-radius: 999px;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 800;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #64748B;
+      }
+      button {
+        width: 100%;
+        padding: 13px 18px;
+        border: none;
+        border-radius: 14px;
+        background: #0B1120;
+        color: #DFBE52;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      button:active { transform: scale(0.98); }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="/icons/icon-192x192.png" alt="Rappani Store" class="logo" onerror="this.style.display='none'" />
+      <span class="badge">You Are Offline</span>
+      <h1>No Internet Connection</h1>
+      <p>
+        Rappani Store needs an active internet connection to load live prices, stock, and checkout.
+        Please check your mobile data or Wi-Fi and try again.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try Again</button>
+    </main>
+    <script>
+      window.addEventListener('online', function () {
+        window.location.reload();
+      });
+    </script>
+  </body>
+</html>

@@ -2296,6 +2296,34 @@ async function startServer() {
   // Serve uploaded files
   app.use("/uploads", express.static(uploadsDir));
 
+  // Trusted Web Activity (Android TWA) Digital Asset Links endpoint
+  app.get("/.well-known/assetlinks.json", async (_req, res) => {
+    const pkg = process.env.ANDROID_PACKAGE_NAME || "com.rappanistore.app";
+    const rawFps = (process.env.ANDROID_SHA256_FINGERPRINT || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (rawFps.length > 0) {
+      return res.status(200).json([
+        {
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: pkg,
+            sha256_cert_fingerprints: rawFps,
+          },
+        },
+      ]);
+    }
+
+    const staticAssetLinks = path.join(ROOT_DIR, "public", ".well-known", "assetlinks.json");
+    if (await fs.pathExists(staticAssetLinks)) {
+      return res.type("application/json").sendFile(staticAssetLinks);
+    }
+    return res.status(200).json([]);
+  });
+
   // Serve pre-built production bundle when running compiled dist/server.js or NODE_ENV=production
   const isProductionRuntime =
     process.env.NODE_ENV === "production" || path.basename(__filename) === "server.js";
@@ -2312,7 +2340,14 @@ async function startServer() {
       express.static(distPath, {
         maxAge: "7d",
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith("index.html")) {
+          if (filePath.endsWith("manifest.json")) {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (
+            filePath.endsWith("index.html") ||
+            filePath.endsWith("sw.js") ||
+            filePath.endsWith("offline.html")
+          ) {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
           }
         },
